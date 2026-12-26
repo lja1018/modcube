@@ -4,7 +4,9 @@ use crate::{
   archive::{self, Kind},
   error::{IoContext, Result, err},
   mpq::{self, Skipped},
-  name, scan,
+  name,
+  place::{self, Loose},
+  scan,
 };
 use serde::Serialize;
 use std::{
@@ -22,6 +24,8 @@ pub struct Candidate {
   pub files: usize,
   /// 보관함에 같은 이름이 이미 있다
   pub exists: bool,
+  /// 폴더 구조가 없어 자리를 정해야 하는 파일들. 폴더 구조가 있는 스킨은 비어 있다
+  pub loose: Vec<Loose>,
 }
 
 pub(crate) struct Found {
@@ -29,9 +33,21 @@ pub(crate) struct Found {
   pub root: PathBuf,
   pub readme: Option<PathBuf>,
   pub image: Option<PathBuf>,
+  /// `candidate.loose` 와 같은 순서의 실제 파일
+  pub loose: Vec<PathBuf>,
 }
 
-/// mpq 에 이름이 적혀 있지 않을 때 맞춰 볼 게임 파일 이름. 필요할 때만 부른다
+#[derive(Default)]
+pub(crate) struct Opened {
+  pub found: Vec<Found>,
+  pub skipped: Vec<Skipped>,
+  /// 폴더 구조가 있는 스킨에 섞여 있어 넣지 않는 파일 수
+  pub stray: usize,
+  /// 자리를 찾아야 하는데 게임 파일 이름을 아직 모른다
+  pub needs_names: bool,
+}
+
+/// 게임 파일 이름들. mpq 에 이름이 적혀 있지 않거나 폴더 없이 파일만 들었을 때만 부른다
 pub(crate) type Known<'a> = &'a dyn Fn() -> Vec<String>;
 
 fn strip_mpq(s: &str) -> &str {
@@ -56,10 +72,12 @@ fn found(root: PathBuf, top: &Path, title: &str) -> Result<Found> {
       description: readme.as_deref().map(scan::first_line).unwrap_or_default(),
       files: scan::game_files(&root)?.len(),
       exists: false,
+      loose: Vec::new(),
     },
     image: scan::nearest(&root, top, scan::image_in),
     readme,
     root,
+    loose: Vec::new(),
   })
 }
 
@@ -101,8 +119,48 @@ fn unpack_inside(top: &Path, staging: &Path, known: Known) -> Result<Vec<Skipped
   Ok(skipped)
 }
 
+/// 폴더 구조 없이 파일만 든 스킨. 게임 파일과 맞는 것이 하나도 없으면 스킨이 아니다
+fn scan_loose(files: &[(&Path, String)], title: &str, names: &[String]) -> Result<Option<Found>> {
+  let rels: Vec<String> = files.iter().map(|(_, rel)| rel.clone()).collect();
+  let loose = place::find(&rels, names);
+  if loose.iter().all(|l| l.folders.is_empty()) {
+    return Ok(None);
+  }
+  // 설명과 예시 그림은 파일들이 모인 폴더부터 찾는다
+  let top = files[0].0;
+  let mut home = top.join(&files[0].1);
+  home.pop();
+  while !files.iter().all(|(t, rel)| *t != top || t.join(rel).starts_with(&home)) {
+    home.pop();
+  }
+  let mut f = found(home, top, strip_mpq(title))?;
+  f.candidate.files = loose.len();
+  f.candidate.loose = loose;
+  f.loose = files.iter().map(|(top, rel)| top.join(rel)).collect();
+  Ok(Some(f))
+}
+
+/// 게임 폴더 밖에 있어 넣지 않는 파일 수. 설명으로 보이는 것은 세지 않는다
+fn count_stray(tops: &[&Path], known: Known) -> Result<usize> {
+  let (mut count, mut texts) = (0, Vec::new());
+  for top in tops {
+    for rel in scan::files_under(top)? {
+      let in_game = rel.rsplit('/').skip(1).any(|p| scan::GAME_DIRS.contains(&p.to_lowercase().as_str()));
+      if in_game || place::is_aside(&rel) {
+        continue;
+      }
+      // .txt 는 설명일 수도, 게임의 표일 수도 있다
+      if rel.to_lowercase().ends_with(".txt") { texts.push(rel) } else { count += 1 }
+    }
+  }
+  if !texts.is_empty() {
+    count += place::find(&texts, &known()).iter().filter(|l| !l.folders.is_empty()).count();
+  }
+  Ok(count)
+}
+
 /// `tops` 는 살펴볼 폴더들, `title` 은 받은 파일·폴더의 이름 (확장자 없이)
-fn scan_folders(tops: &[&Path], title: &str, skipped: &[Skipped]) -> Result<Vec<Found>> {
+fn scan_folders(tops: &[&Path], title: &str, skipped: Vec<Skipped>, known: Known) -> Result<Opened> {
   let mut roots = Vec::new();
   for top in tops {
     roots.extend(scan::find_roots(top)?.into_iter().map(|r| (r, *top)));
@@ -110,7 +168,17 @@ fn scan_folders(tops: &[&Path], title: &str, skipped: &[Skipped]) -> Result<Vec<
   if roots.is_empty() {
     let mut files = Vec::new();
     for top in tops {
-      files.extend(scan::files_under(top)?);
+      files.extend(scan::files_under(top)?.into_iter().map(|rel| (*top, rel)));
+    }
+    let loose: Vec<_> = files.iter().filter(|(_, rel)| !place::is_aside(rel)).cloned().collect();
+    if !loose.is_empty() {
+      let names = known();
+      if names.is_empty() && skipped.is_empty() {
+        return Ok(Opened { needs_names: true, ..Opened::default() });
+      }
+      if let Some(f) = scan_loose(&loose, title, &names)? {
+        return Ok(Opened { found: vec![f], skipped, ..Opened::default() });
+      }
     }
     if let Some(s) = skipped.first() {
       let more = if skipped.len() > 1 { format!(" (외 {}건)", skipped.len() - 1) } else { String::new() };
@@ -119,9 +187,9 @@ fn scan_folders(tops: &[&Path], title: &str, skipped: &[Skipped]) -> Result<Vec<
     if files.is_empty() {
       return err("비어 있습니다. 안에 파일이 하나도 없습니다");
     }
-    let shown: Vec<_> = files.iter().take(5).map(String::as_str).collect();
+    let shown: Vec<_> = files.iter().take(5).map(|(_, rel)| rel.as_str()).collect();
     let more = if files.len() > shown.len() { format!(" 외 {}개", files.len() - shown.len()) } else { String::new() };
-    return err(format!("스킨이 아닌 것 같습니다. 스킨에 있어야 할 hd, global, local 폴더가 보이지 않습니다. 들어 있는 파일: {}{more}", shown.join(", ")));
+    return err(format!("스킨이 아닌 것 같습니다. 스킨에 있어야 할 hd, global, local 폴더가 없고, 게임 파일과 이름이 같은 파일도 없습니다. 들어 있는 파일: {}{more}", shown.join(", ")));
   }
   let single = roots.len() == 1;
   let title = strip_mpq(title);
@@ -138,14 +206,14 @@ fn scan_folders(tops: &[&Path], title: &str, skipped: &[Skipped]) -> Result<Vec<
     }
     out.push(f);
   }
-  Ok(out)
+  Ok(Opened { found: out, skipped, stray: count_stray(tops, known)?, needs_names: false })
 }
 
-pub(crate) fn open(path: &Path, staging: &Path, known: Known) -> Result<(Vec<Found>, Vec<Skipped>)> {
+pub(crate) fn open(path: &Path, staging: &Path, known: Known) -> Result<Opened> {
   let full = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
   if path.is_dir() {
     let skipped = unpack_inside(path, staging, known)?;
-    return Ok((scan_folders(&[path, staging], &full, &skipped)?, skipped));
+    return scan_folders(&[path, staging], &full, skipped, known);
   }
   let skipped = match archive::kind(path)? {
     Kind::Zip => {
@@ -157,5 +225,5 @@ pub(crate) fn open(path: &Path, staging: &Path, known: Known) -> Result<(Vec<Fou
     Kind::Unknown => return err("zip, mpq 파일이나 폴더만 넣을 수 있습니다"),
   };
   let stem = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or(full);
-  Ok((scan_folders(&[staging], &stem, &skipped)?, skipped))
+  scan_folders(&[staging], &stem, skipped, known)
 }
