@@ -1,0 +1,8 @@
+.DS_Store
+node_modules/
+dist/
+target/
+
+# 원본 게임 파일·남의 모드 파일은 커밋하지 않는다
+raw/
+mods/
