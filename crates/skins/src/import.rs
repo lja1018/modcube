@@ -2,11 +2,15 @@
 
 use crate::{
   archive::{self, Kind},
-  error::{Result, err},
+  error::{IoContext, Result, err},
+  mpq::{self, Skipped},
   name, scan,
 };
 use serde::Serialize;
-use std::path::{Path, PathBuf};
+use std::{
+  fs,
+  path::{Path, PathBuf},
+};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,15 +31,8 @@ pub(crate) struct Found {
   pub image: Option<PathBuf>,
 }
 
-/// 스킨이 아닌 파일을 받았을 때의 안내
-pub(crate) fn refuse(kind: Kind) -> Result<()> {
-  match kind {
-    Kind::Zip => Ok(()),
-    Kind::Rar | Kind::SevenZip => err("rar, 7z 파일은 바로 넣을 수 없습니다. 압축을 푼 뒤 그 폴더를 넣어 주세요"),
-    Kind::Mpq => err("mpq 파일은 아직 넣을 수 없습니다"),
-    Kind::Unknown => err("zip 파일이나 폴더만 넣을 수 있습니다"),
-  }
-}
+/// mpq 에 이름이 적혀 있지 않을 때 맞춰 볼 게임 파일 이름. 필요할 때만 부른다
+pub(crate) type Known<'a> = &'a dyn Fn() -> Vec<String>;
 
 fn strip_mpq(s: &str) -> &str {
   let cut = s.len().saturating_sub(4);
@@ -66,11 +63,59 @@ fn found(root: PathBuf, top: &Path, title: &str) -> Result<Found> {
   })
 }
 
-/// `title` 은 받은 파일·폴더의 이름 (확장자 없이)
-pub(crate) fn scan_folder(top: &Path, title: &str) -> Result<Vec<Found>> {
-  let roots = scan::find_roots(top)?;
+/// 안에 든 mpq 파일을 `staging` 아래 같은 자리에 같은 이름의 폴더로 푼다. 받은 폴더는 건드리지 않는다
+fn unpack_inside(top: &Path, staging: &Path, known: Known) -> Result<Vec<Skipped>> {
+  let mut skipped = Vec::new();
+  for rel in scan::files_under(top)? {
+    let inside_game = rel.split('/').any(|p| scan::GAME_DIRS.contains(&p.to_lowercase().as_str()));
+    let from = top.join(&rel);
+    if inside_game || strip_mpq(&rel) == rel || archive::kind(&from)? != Kind::Mpq {
+      continue;
+    }
+    let dest = staging.join(&rel);
+    let mut source = from.clone();
+    if from == dest {
+      // zip 에서 푼 것은 그 자리를 폴더가 써야 한다
+      source = staging.join(".unpacking");
+      fs::rename(&from, &source).at("임시 파일 옮기기", &from)?;
+    }
+    fs::create_dir_all(&dest).at("폴더 만들기", &dest)?;
+    match mpq::extract(&source, &dest, known) {
+      Ok(s) => skipped.extend(s.into_iter().map(|s| Skipped { name: format!("{rel}/{}", s.name), ..s })),
+      Err(e) => skipped.push(Skipped::one(rel.clone(), e.to_string())),
+    }
+    if source != from {
+      fs::remove_file(&source).at("임시 파일 지우기", &source)?;
+      continue;
+    }
+    // mpq 옆이나 바깥에 있는 설명과 그림도 찾을 수 있게 같은 자리에 둔다
+    for dir in Path::new(&rel).ancestors().skip(1) {
+      for find in [scan::readme_in, scan::image_in] {
+        if let Some(p) = find(&top.join(dir)) {
+          let to = staging.join(dir).join(p.file_name().unwrap_or_default());
+          fs::copy(&p, &to).at("설명 복사", &p)?;
+        }
+      }
+    }
+  }
+  Ok(skipped)
+}
+
+/// `tops` 는 살펴볼 폴더들, `title` 은 받은 파일·폴더의 이름 (확장자 없이)
+fn scan_folders(tops: &[&Path], title: &str, skipped: &[Skipped]) -> Result<Vec<Found>> {
+  let mut roots = Vec::new();
+  for top in tops {
+    roots.extend(scan::find_roots(top)?.into_iter().map(|r| (r, *top)));
+  }
   if roots.is_empty() {
-    let files = scan::files_under(top)?;
+    let mut files = Vec::new();
+    for top in tops {
+      files.extend(scan::files_under(top)?);
+    }
+    if let Some(s) = skipped.first() {
+      let more = if skipped.len() > 1 { format!(" (외 {}건)", skipped.len() - 1) } else { String::new() };
+      return err(format!("mpq 에서 스킨 파일을 꺼내지 못했습니다. {}: {}{more}", s.name, s.reason));
+    }
     if files.is_empty() {
       return err("비어 있습니다. 안에 파일이 하나도 없습니다");
     }
@@ -81,7 +126,7 @@ pub(crate) fn scan_folder(top: &Path, title: &str) -> Result<Vec<Found>> {
   let single = roots.len() == 1;
   let title = strip_mpq(title);
   let mut out: Vec<Found> = Vec::new();
-  for root in roots {
+  for (root, top) in roots {
     let folder = folder_name(&root, top);
     let base = if single || folder.is_empty() { title.to_string() } else { folder };
     let mut f = found(root, top, &base)?;
@@ -96,13 +141,21 @@ pub(crate) fn scan_folder(top: &Path, title: &str) -> Result<Vec<Found>> {
   Ok(out)
 }
 
-pub(crate) fn open(path: &Path, staging: &Path) -> Result<Vec<Found>> {
+pub(crate) fn open(path: &Path, staging: &Path, known: Known) -> Result<(Vec<Found>, Vec<Skipped>)> {
   let full = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
   if path.is_dir() {
-    return scan_folder(path, &full);
+    let skipped = unpack_inside(path, staging, known)?;
+    return Ok((scan_folders(&[path, staging], &full, &skipped)?, skipped));
   }
-  refuse(archive::kind(path)?)?;
-  archive::unzip(path, staging)?;
+  let skipped = match archive::kind(path)? {
+    Kind::Zip => {
+      archive::unzip(path, staging)?;
+      unpack_inside(staging, staging, known)?
+    }
+    Kind::Mpq => mpq::extract(path, staging, known)?,
+    Kind::Rar | Kind::SevenZip => return err("rar, 7z 파일은 바로 넣을 수 없습니다. 압축을 푼 뒤 그 폴더를 넣어 주세요"),
+    Kind::Unknown => return err("zip, mpq 파일이나 폴더만 넣을 수 있습니다"),
+  };
   let stem = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or(full);
-  scan_folder(staging, &stem)
+  Ok((scan_folders(&[staging], &stem, &skipped)?, skipped))
 }

@@ -5,7 +5,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import type { Backend } from './backend.ts';
 
 const FILTERS = {
-  zip: [{ name: 'zip 압축 파일', extensions: ['zip'] }],
+  archive: [{ name: 'zip, mpq 파일', extensions: ['zip', 'mpq'] }],
   picture: [{ name: '그림', extensions: ['png', 'jpg', 'jpeg', 'jfif', 'gif', 'webp', 'bmp'] }],
 };
 
@@ -38,7 +38,7 @@ export const tauriBackend: Backend = {
     const got =
       what === 'folder' || what === 'game'
         ? await open({ directory: true, multiple: what === 'folder' })
-        : await open({ multiple: what === 'zip', filters: FILTERS[what] });
+        : await open({ multiple: what === 'archive', filters: FILTERS[what] });
     return got === null ? [] : [got].flat();
   },
 

@@ -97,7 +97,7 @@ export function App({ backend }: { backend: Backend }) {
   useEffect(() => void runOrSay(), [runOrSay]);
   useEffect(() => backend.onDrop({ hover: setHover, drop: (paths) => void receive(paths) }), [backend, receive]);
 
-  const pickAndReceive = (what: 'zip' | 'folder') =>
+  const pickAndReceive = (what: 'archive' | 'folder') =>
     backend.pick(what).then(receive, (e) => say(String(e), true));
 
   const pickPicture = async (skin: Skin): Promise<boolean> => {
@@ -143,8 +143,8 @@ export function App({ backend }: { backend: Backend }) {
     <>
       <header>
         <h1>모드큐브</h1>
-        <button type="button" className="primary" onClick={() => pickAndReceive('zip')}>
-          zip 파일 추가
+        <button type="button" className="primary" onClick={() => pickAndReceive('archive')}>
+          파일 추가
         </button>
         <button type="button" onClick={() => pickAndReceive('folder')}>
           폴더 추가
@@ -174,7 +174,7 @@ export function App({ backend }: { backend: Backend }) {
         <main className="empty">
           <p>아직 추가한 스킨이 없습니다.</p>
           <p className="muted">
-            스킨 zip 파일이나 폴더를 이 창에 끌어다 놓으세요.
+            스킨 zip, mpq 파일이나 폴더를 이 창에 끌어다 놓으세요.
           </p>
         </main>
       )}

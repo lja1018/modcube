@@ -10,7 +10,7 @@ use std::{
 use zip::{ZipArchive, result::ZipError};
 
 /// 풀었을 때 이보다 크면 거부한다 (압축 폭탄, 엉뚱한 파일)
-const MAX_TOTAL: u64 = 20 * 1024 * 1024 * 1024;
+pub(crate) const MAX_TOTAL: u64 = 20 * 1024 * 1024 * 1024;
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Kind {
@@ -35,7 +35,7 @@ pub(crate) fn kind(path: &Path) -> Result<Kind> {
 }
 
 /// 압축 안 경로를 안전한 상대 경로로. 보관함 밖을 가리키면 None
-fn safe_path(raw: &str) -> Option<PathBuf> {
+pub(crate) fn safe_path(raw: &str) -> Option<PathBuf> {
   if raw.starts_with(['/', '\\']) {
     return None;
   }

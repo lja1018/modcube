@@ -58,7 +58,7 @@ impl Box_ {
   fn add(&mut self, name: &str, rel: &str) {
     let src = self.dir.path().join("src").join(name);
     put(&src, rel, name);
-    let i = self.lib.inspect(&src).unwrap();
+    let i = self.lib.inspect(&src, &Vec::new).unwrap();
     self.lib.import(i.id, &[pick(0, name)]).unwrap();
   }
   fn names(&self) -> Vec<String> {
@@ -78,7 +78,7 @@ fn finds_the_game_folder_in_every_layout() {
     let mut b = setup();
     let z = b.dir.path().join(format!("{at}.zip"));
     zip(&z, &[(inner, "1"), ("설명서.txt", "x")]);
-    let i = b.lib.inspect(&z).unwrap();
+    let i = b.lib.inspect(&z, &Vec::new).unwrap();
     assert_eq!((i.candidates.len(), i.candidates[0].name.as_str(), i.candidates[0].files), (1, at, 1), "{inner}");
     b.lib.import(i.id, &[pick(0, at)]).unwrap();
     let s = &b.lib.list().unwrap()[0];
@@ -92,7 +92,7 @@ fn offers_each_variant_and_takes_description_from_outside() {
   let mut b = setup();
   let z = b.dir.path().join("묶음.zip");
   zip(&z, &[("readme.txt", "만든이\r\n둘째 줄"), ("큰 글씨/data/hd/a", "1"), ("작은 글씨/data/hd/a", "2"), ("image.PNG", "그림")]);
-  let i = b.lib.inspect(&z).unwrap();
+  let i = b.lib.inspect(&z, &Vec::new).unwrap();
   let names: Vec<_> = i.candidates.iter().map(|c| c.name.as_str()).collect();
   assert_eq!(names, ["작은 글씨", "큰 글씨"]);
   b.lib.import(i.id, &[pick(1, "큰 글씨")]).unwrap();
@@ -111,10 +111,10 @@ fn explains_what_it_cannot_import() {
   fs::write(at("a.rar"), b"Rar!\x1a\x07\x00").unwrap();
   fs::write(at("a.mpq"), b"MPQ\x1a....").unwrap();
   fs::write(at("a.txt"), b"hello").unwrap();
-  let cases = [("escape.zip", "안전하지 않은"), ("loose.zip", "ohm_rune.sprite"), ("broken.zip", "깨졌을 수"), ("a.rar", "rar"), ("a.mpq", "mpq"), ("a.txt", "zip 파일이나 폴더만")];
+  let cases = [("escape.zip", "안전하지 않은"), ("loose.zip", "ohm_rune.sprite"), ("broken.zip", "깨졌을 수"), ("a.rar", "rar"), ("a.mpq", "잘려"), ("a.txt", "zip, mpq 파일이나 폴더만")];
   for (file, why) in cases {
     let p = b.dir.path().join(file);
-    let e = b.lib.inspect(&p).unwrap_err().to_string();
+    let e = b.lib.inspect(&p, &Vec::new).unwrap_err().to_string();
     assert!(e.contains(why), "{file}: {e}");
   }
   assert!(!b.dir.path().join("밖.txt").exists());
@@ -135,13 +135,13 @@ fn reads_cp949_names_and_readme() {
     }
   }
   fs::write(&z, bytes).unwrap();
-  let i = b.lib.inspect(&z).unwrap();
+  let i = b.lib.inspect(&z, &Vec::new).unwrap();
   assert_eq!(i.candidates[0].location, "한글");
 
   let dir = b.dir.path().join("skin");
   put(&dir, "hd/a", "1");
   fs::write(dir.join("readme.txt"), encoding_rs::EUC_KR.encode("제작 : 쿠레이어").0).unwrap();
-  assert_eq!(b.lib.inspect(&dir).unwrap().candidates[0].description, "제작 : 쿠레이어");
+  assert_eq!(b.lib.inspect(&dir, &Vec::new).unwrap().candidates[0].description, "제작 : 쿠레이어");
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn replacing_keeps_place_state_and_missing_extras() {
   b.lib.describe("나", "내가 쓴 설명").unwrap();
   let src = b.dir.path().join("v2");
   put(&src, "hd/new", "2");
-  let i = b.lib.inspect(&src).unwrap();
+  let i = b.lib.inspect(&src, &Vec::new).unwrap();
   assert!(b.lib.import(i.id, &[pick(0, "나")]).unwrap_err().to_string().contains("이미"));
   b.lib.import(i.id, &[Choice { index: 0, name: "나".into(), replace: true }]).unwrap();
   assert_eq!(b.names(), ["가", "나", "다"]);
@@ -170,7 +170,7 @@ fn one_bad_name_imports_nothing() {
   let src = b.dir.path().join("src");
   put(&src, "a/hd/x", "1");
   put(&src, "b/hd/x", "1");
-  let i = b.lib.inspect(&src).unwrap();
+  let i = b.lib.inspect(&src, &Vec::new).unwrap();
   assert!(b.lib.import(i.id, &[pick(0, "좋음"), pick(1, "나/쁨")]).is_err());
   assert!(b.lib.import(i.id, &[pick(0, "같음"), pick(1, "같음")]).is_err());
   assert_eq!(b.left_in("skins"), 0);
@@ -255,7 +255,7 @@ fn recovers_from_interruption_and_a_broken_order_file() {
 #[ignore = "실제 스킨이 필요하다"]
 fn imports_real_skins() {
   let mut b = setup();
-  let i = b.lib.inspect(Path::new(&std::env::var("MODCUBE_REAL").unwrap())).unwrap();
+  let i = b.lib.inspect(Path::new(&std::env::var("MODCUBE_REAL").unwrap()), &Vec::new).unwrap();
   let all: Vec<_> = i.candidates.iter().enumerate().map(|(n, c)| pick(n, &c.name)).collect();
   b.lib.import(i.id, &all).unwrap();
   let l = b.lib.list().unwrap();

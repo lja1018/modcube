@@ -7,7 +7,10 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+bzip2 = "0.6" # mpq
 encoding_rs = "0.8" # 한글 Windows 에서 만든 zip·readme 의 CP949
+flate2 = "1" # mpq
+lzma-rust2 = { version = "0.27.0", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 trash = "5"

@@ -76,8 +76,9 @@ fn open_skin_folder(app: AppHandle, lib: Shared, name: &str) -> Reply<()> {
 }
 
 #[tauri::command(async)]
-fn inspect_import(lib: Shared, path: PathBuf) -> Reply<Inspection> {
-  with(&lib, |l| l.inspect(&path))
+fn inspect_import(lib: Shared, making: Making, originals: State<Mutex<Originals>>, path: PathBuf) -> Reply<Inspection> {
+  let known = || with_originals(&making, &originals, |o, game| Ok(o.names(game))).unwrap_or_default();
+  with(&lib, |l| l.inspect(&path, &known))
 }
 
 #[tauri::command(async)]

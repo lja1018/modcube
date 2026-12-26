@@ -16,7 +16,7 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
   onImport: (choices: Choice[]) => Promise<void>;
   onCancel: () => void;
 }) {
-  const { source, candidates } = inspection;
+  const { source, candidates, skipped } = inspection;
   const [rows, setRows] = useState(() => startRows(inspection));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -26,6 +26,7 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
   const picked = rows.filter((r) => r.picked).length;
   const same = rows.filter((r) => r.picked && have.has(nameKey(r.name))).length;
   const many = candidates.length > 1;
+  const lost = skipped.reduce((n, s) => n + s.files, 0);
 
   const edit = (index: number, change: Partial<Row>) => setRows(rows.map((r, i) => (i === index ? { ...r, ...change } : r)));
 
@@ -108,6 +109,18 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
             );
           })}
         </ul>
+        {skipped.length > 0 && (
+          <details className="skipped">
+            <summary className="warn">파일 {lost}개를 꺼내지 못해 빼고 추가합니다. 눌러서 보기</summary>
+            <ul>
+              {skipped.map((s) => (
+                <li key={s.name}>
+                  {s.name} <span className="muted">{s.reason}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         {error && <p className="err" role="alert">{error}</p>}
         <div className="actions">
           <span className="muted">새 스킨은 목록 맨 아래에 추가되고 바로 켜집니다</span>

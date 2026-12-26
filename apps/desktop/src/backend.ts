@@ -25,7 +25,7 @@ export interface Backend {
   deleteOriginal(version: string): Promise<Originals>;
   copy(text: string): Promise<void>;
   /** 고르지 않고 닫으면 빈 목록 */
-  pick(what: 'zip' | 'folder' | 'picture' | 'game'): Promise<string[]>;
+  pick(what: 'archive' | 'folder' | 'picture' | 'game'): Promise<string[]>;
   /** 창에 끌어다 놓은 파일. 돌려준 함수를 부르면 그만 듣는다 */
   onDrop(on: { hover(over: boolean): void; drop(paths: string[]): void }): () => void;
 }
@@ -51,6 +51,8 @@ export interface Inspection {
   id: number;
   source: string;
   candidates: Candidate[];
+  /** mpq 에서 꺼내지 못해 빠지는 파일. 이름을 모르는 파일은 한 줄에 모으고 `files` 에 개수를 적는다 */
+  skipped: { name: string; reason: string; files: number }[];
 }
 
 export interface ModStatus {

@@ -71,7 +71,13 @@ export const demoBackend: Backend = {
       : [candidate('번역 예시', 'data')];
     const id = nextId++;
     imports.set(id, candidates);
-    return { id, source: path, candidates };
+    const skipped = path.endsWith('.mpq')
+      ? [
+          { name: 'data/hd/global/sfx/rune.flac', reason: '압축을 풀지 못함', files: 1 },
+          { name: '이름을 알 수 없는 파일 3개', reason: '이름 목록이 들어 있지 않고, 게임 파일 이름과도 맞지 않음', files: 3 },
+        ]
+      : [];
+    return { id, source: path, candidates, skipped };
   },
   async commit(id, choices) {
     for (const c of choices) {
@@ -115,6 +121,6 @@ export const demoBackend: Backend = {
   },
   copy: (text) => navigator.clipboard.writeText(text),
   restoreMod: async () => void (built = '이전'),
-  pick: async (what) => (what === 'game' ? ['C:\\Program Files (x86)\\Diablo II Resurrected'] : what === 'zip' ? ['스킨 하나.zip', '깨진 것.rar'] : what === 'folder' ? ['여러 버전'] : ['그림.png']),
+  pick: async (what) => (what === 'game' ? ['C:\\Program Files (x86)\\Diablo II Resurrected'] : what === 'archive' ? ['스킨 하나.mpq', '깨진 것.rar'] : what === 'folder' ? ['여러 버전'] : ['그림.png']),
   onDrop: () => () => {},
 };
