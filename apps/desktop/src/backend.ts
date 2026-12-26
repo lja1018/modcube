@@ -45,6 +45,15 @@ export interface Candidate {
   description: string;
   files: number;
   exists: boolean;
+  /** 폴더 구조가 없어 자리를 정해야 하는 파일들. 폴더 구조가 있는 스킨은 비어 있다 */
+  loose: Loose[];
+}
+
+export interface Loose {
+  /** 받은 파일 안에서의 위치 */
+  name: string;
+  /** 들어갈 수 있는 게임 폴더. 하나면 그 자리가 맞고, 비었으면 게임에 없는 이름이다 */
+  folders: string[];
 }
 
 export interface Inspection {
@@ -53,6 +62,10 @@ export interface Inspection {
   candidates: Candidate[];
   /** mpq 에서 꺼내지 못해 빠지는 파일. 이름을 모르는 파일은 한 줄에 모으고 `files` 에 개수를 적는다 */
   skipped: { name: string; reason: string; files: number }[];
+  /** 폴더 구조가 있는 스킨에 섞여 있어 넣지 않는 파일 수 */
+  stray: number;
+  /** 게임 파일 목록이 있어야 살펴볼 수 있다. 원본을 준비한 뒤 `inspect` 를 다시 부른다 */
+  needsGame: boolean;
 }
 
 export interface ModStatus {
@@ -91,4 +104,6 @@ export interface Choice {
   index: number;
   name: string;
   replace: boolean;
+  /** `Candidate.loose` 와 같은 순서로 넣을 폴더. 빼는 파일은 null */
+  places: (string | null)[];
 }

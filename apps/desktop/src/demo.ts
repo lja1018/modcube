@@ -14,8 +14,20 @@ let skins: Skin[] = [
 ];
 
 const candidate = (name: string, location: string): Candidate => ({
-  name, location, description: '', files: 3, exists: skins.some((s) => s.name === name),
+  name, location, description: '', files: 3, exists: skins.some((s) => s.name === name), loose: [],
 });
+
+/** 폴더 없이 파일만 든 스킨. 자리가 하나, 여럿, 없음, 겹침이 모두 나온다 */
+const loose = (): Candidate => {
+  const files = [
+    ...['armor.txt', 'weapons.txt', 'misc.txt'].map((name) => ({ name, folders: ['global/excel', 'global/excel/base'] })),
+    ...['runes.json', 'gems.json'].flatMap((f) => ['큰 글씨', '작은 글씨'].map((d) => ({ name: `${d}/${f}`, folders: ['local/lng/strings'] }))),
+    { name: 'panel.sprite', folders: ['hd/global/ui/panel'] },
+    { name: 'icon.sprite', folders: ['hd/global/ui/items', 'hd/global/ui/spells', 'hd/global/ui/아주 긴 폴더 이름이 들어 있어도 창이 옆으로 넘치지 않는지 확인하는 예시/icons'] },
+    ...['새 그림 1.sprite', '새 그림 2.sprite'].map((name) => ({ name, folders: [] })),
+  ];
+  return { ...candidate('파일만 든 스킨', ''), files: files.length, loose: files };
+};
 
 const at = (name: string) => {
   const i = skins.findIndex((s) => s.name === name);
@@ -27,7 +39,7 @@ const edit = (name: string, change: Partial<Skin>) => {
 };
 
 let mod: Pick<ModStatus, 'game' | 'name' | 'canRestore'> = { game: null, name: 'modcube', canRestore: false };
-let kept: Originals['kept'] = [{ version: '3.3.91120', bytes: 71_200_000 }];
+let kept: Originals['kept'] = [];
 const originals = (): Originals => ({ current: mod.game && '3.4.95032', missing: 0, kept, error: null });
 let built = '';
 let cancelled = false;
@@ -66,7 +78,9 @@ export const demoBackend: Backend = {
   openFolder: async () => {},
   async inspect(path) {
     if (path.endsWith('.rar')) throw 'rar·7z 는 불러올 수 없습니다';
-    const candidates = path.includes('여러')
+    const flat = path.includes('파일만');
+    if (flat && !kept.some((k) => k.version === '3.4.95032')) return { id: nextId++, source: path, candidates: [], skipped: [], stray: 0, needsGame: true };
+    const candidates = flat ? [loose()] : path.includes('여러')
       ? [candidate('1번 버전', '1번 버전/data'), candidate('2번 버전', '2번 버전/data'), candidate('번역 예시', '번역 예시/data')]
       : [candidate('번역 예시', 'data')];
     const id = nextId++;
@@ -77,11 +91,11 @@ export const demoBackend: Backend = {
           { name: '이름을 알 수 없는 파일 3개', reason: '이름 목록이 들어 있지 않고, 게임 파일 이름과도 맞지 않음', files: 3 },
         ]
       : [];
-    return { id, source: path, candidates, skipped };
+    return { id, source: path, candidates, skipped, stray: path.includes('여러') ? 2 : 0, needsGame: false };
   },
   async commit(id, choices) {
     for (const c of choices) {
-      if (!c.replace) skins = [...skins, skin(c.name, true, '', imports.get(id)![c.index]!.files)];
+      if (!c.replace) skins = [...skins, skin(c.name, true, '', c.places.length > 0 ? c.places.filter((p) => p !== null).length : imports.get(id)![c.index]!.files)];
     }
     imports.delete(id);
     return choices.map((c) => c.name);
@@ -121,6 +135,6 @@ export const demoBackend: Backend = {
   },
   copy: (text) => navigator.clipboard.writeText(text),
   restoreMod: async () => void (built = '이전'),
-  pick: async (what) => (what === 'game' ? ['C:\\Program Files (x86)\\Diablo II Resurrected'] : what === 'archive' ? ['스킨 하나.mpq', '깨진 것.rar'] : what === 'folder' ? ['여러 버전'] : ['그림.png']),
+  pick: async (what) => (what === 'game' ? ['C:\\Program Files (x86)\\Diablo II Resurrected'] : what === 'archive' ? ['스킨 하나.mpq', '파일만 든 스킨.zip', '깨진 것.rar'] : what === 'folder' ? ['여러 버전'] : ['그림.png']),
   onDrop: () => () => {},
 };

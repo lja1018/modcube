@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Backend, Choice, Inspection, ModStatus, Skin } from './backend.ts';
 import { BuildPanel } from './BuildPanel.tsx';
 import { DeleteDialog, OverlapDialog, PictureDialog, TextDialog } from './dialogs.tsx';
+import { GameNeededDialog } from './GameNeededDialog.tsx';
 import { ImportDialog } from './ImportDialog.tsx';
 import { useOriginals } from './Originals.tsx';
 import { moved } from './order.ts';
@@ -19,12 +20,19 @@ interface Asking {
   done: () => void;
 }
 
+interface NeedingGame {
+  file: string;
+  /** 목록이 준비됐으면 true, 이 파일을 그만두면 false */
+  done: (ready: boolean) => void;
+}
+
 export function App({ backend }: { backend: Backend }) {
   const [skins, setSkins] = useState<Skin[] | null>(null);
   const [status, setStatus] = useState<ModStatus | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [checking, setChecking] = useState('');
   const [asking, setAsking] = useState<Asking | null>(null);
+  const [needing, setNeeding] = useState<NeedingGame | null>(null);
   const [open, setOpen] = useState<{ action: Action; skin: Skin } | null>(null);
   const [hover, setHover] = useState(false);
 
@@ -80,7 +88,16 @@ export function App({ backend }: { backend: Backend }) {
         const file = path.split(/[/\\]/).pop() || path;
         setChecking(file);
         try {
-          const inspection = await backend.inspect(path);
+          let inspection = await backend.inspect(path);
+          if (inspection.needsGame) {
+            setChecking('');
+            const ready = await new Promise<boolean>((done) => setNeeding({ file, done }));
+            setNeeding(null);
+            if (!ready) continue;
+            setChecking(file);
+            inspection = await backend.inspect(path);
+            if (inspection.needsGame) throw '게임 파일 목록을 읽지 못했습니다. 앱을 다시 켠 뒤 한 번 더 추가해 주세요';
+          }
           setChecking('');
           await new Promise<void>((done) => setAsking({ inspection, done }));
           setAsking(null);
@@ -110,6 +127,13 @@ export function App({ backend }: { backend: Backend }) {
       say(String(e), true);
       return false;
     }
+  };
+
+  const chooseGame = async (): Promise<boolean> => {
+    const [path] = await backend.pick('game');
+    if (path === undefined) return false;
+    await run(() => backend.chooseGame(path));
+    return true;
   };
 
   const commit = async (inspection: Inspection, choices: Choice[], done: () => void) => {
@@ -184,6 +208,16 @@ export function App({ backend }: { backend: Backend }) {
 
       {hover && <div className="drop-here">여기에 놓으면 스킨을 추가합니다</div>}
 
+      {needing && (
+        <GameNeededDialog
+          key={needing.file}
+          file={needing.file}
+          prepare={originals.prepare}
+          chooseGame={chooseGame}
+          onReady={() => needing.done(true)}
+          onCancel={() => needing.done(false)}
+        />
+      )}
       {asking && (
         <ImportDialog
           key={asking.inspection.id}

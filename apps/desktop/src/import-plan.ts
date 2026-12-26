@@ -1,4 +1,5 @@
 import type { Candidate, Choice, Inspection } from './backend.ts';
+import { NOT_PLACED, resolve, type Placing } from './place-plan.ts';
 
 /** 불러오기 창의 한 줄 */
 export interface Row {
@@ -6,6 +7,8 @@ export interface Row {
   name: string;
   /** 같은 이름의 스킨이 있을 때 바꿔 넣기로 했는지 */
   replace: boolean;
+  /** 폴더 구조가 없는 스킨에서 파일을 어디에 넣기로 했는지 */
+  placing: Placing;
 }
 
 /** Rust 의 name::key 와 같은 비교: 자모 분리와 대소문자를 구분하지 않는다 */
@@ -14,7 +17,7 @@ export const nameKey = (name: string) => name.trim().normalize('NFC').toLowerCas
 /** 스킨이 하나면 바로 고르고, 한 압축에 여러 버전이 들었으면 직접 고르게 한다 */
 export function startRows({ candidates }: Inspection): Row[] {
   const picked = candidates.length === 1;
-  return candidates.map((c: Candidate) => ({ picked, name: c.name, replace: false }));
+  return candidates.map((c: Candidate) => ({ picked, name: c.name, replace: false, placing: NOT_PLACED }));
 }
 
 export type Problem = 'empty' | 'twice' | 'exists';
@@ -33,9 +36,18 @@ export function problems(rows: readonly Row[], existing: readonly string[]): (Pr
   });
 }
 
-export function toChoices(rows: readonly Row[], existing: readonly string[]): Choice[] {
+export function toChoices(rows: readonly Row[], existing: readonly string[], candidates: readonly Candidate[]): Choice[] {
   const have = new Set(existing.map(nameKey));
   return rows.flatMap((r, index) =>
-    r.picked ? [{ index, name: r.name.trim(), replace: r.replace && have.has(nameKey(r.name)) }] : [],
+    r.picked
+      ? [
+          {
+            index,
+            name: r.name.trim(),
+            replace: r.replace && have.has(nameKey(r.name)),
+            places: resolve(candidates[index]!.loose, r.placing).places,
+          },
+        ]
+      : [],
   );
 }
