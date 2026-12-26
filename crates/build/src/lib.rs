@@ -3,10 +3,9 @@
 //! 켠 스킨을 목록 순서대로 겹쳐 `<게임>/mods/<이름>/<이름>.mpq/` 를 만든다. 같은 파일은 아래쪽 스킨의 것을 쓴다.
 //! 작업용 폴더 `mods/.modcube/` 안에 다 만든 뒤 이름만 바꿔 넣으므로, 실패하거나 취소해도 쓰던 모드는 그대로다.
 
-mod game;
 mod plan;
 
-pub use game::Game;
+pub use modcube_game::Game;
 
 use modcube_skins::{Error, IoContext, Library, Result, err};
 use plan::Plan;
@@ -209,7 +208,7 @@ impl Builder {
       settings.name = Settings::default().name;
     }
     if settings.game.is_none() {
-      settings.game = game::find();
+      settings.game = modcube_game::find();
     }
     Builder { file, settings }
   }

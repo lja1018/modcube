@@ -7,12 +7,10 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+modcube-game = { path = "../game" }
 modcube-skins = { path = "../skins" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-
-[target.'cfg(windows)'.dependencies]
-winreg = "0.55" # 게임이 설치된 폴더 찾기
 
 [dev-dependencies]
 tempfile = "3"
