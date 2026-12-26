@@ -1,0 +1,29 @@
+# Rust(스킨 보관함, 데스크톱 셸) 검사. Rust 쪽이 바뀐 PR 에서만 돈다.
+# 앱을 쓰는 곳이 Windows 라 파일 이름·이동 동작까지 Windows 에서 확인한다.
+name: rust
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - crates/**
+      - apps/desktop/src-tauri/**
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/rust.yml
+
+permissions:
+  contents: read
+
+# 같은 PR 에 새 커밋이 오면 앞의 실행은 취소
+concurrency:
+  group: rust-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cargo test --workspace --locked
