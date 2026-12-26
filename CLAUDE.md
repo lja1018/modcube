@@ -5,6 +5,7 @@ D2R(디아블로 2 레저렉션) 스킨 여러 개를 합쳐 모드 하나로 �
 ## 구조
 
 - `crates/skins` — Rust. 스킨 보관함: 추가, 순서, 켜기, 이름·설명, 삭제. 화면 없이 시험한다
+- `crates/build` — Rust. 켠 스킨으로 `<게임>/mods/<이름>` 에 모드를 만든다. 작업은 `mods/.modcube` 안에서 하고 다 되면 이름만 바꿔 넣는다. 다른 곳에서 만든 모드는 지우지 않는다
 - `apps/desktop` — 화면(Vite + React)과 Tauri 셸(`src-tauri`). 셸은 화면과 Rust 크레이트를 이어 주기만 한다
   - 파일 처리는 `Backend` (`src/backend.ts`) 로 주입한다. 앱 = `tauri.ts`, 브라우저 개발 = 가짜 자료 `demo.ts`
 - 파일 처리와 병합처럼 무거운 일은 Rust 로 만든다. 속도가 가장 중요하다
@@ -30,7 +31,7 @@ D2R(디아블로 2 레저렉션) 스킨 여러 개를 합쳐 모드 하나로 �
 - `main`·`develop` 에 직접 커밋하지 않는다. 버전 커밋도 예외가 아니다
 - 커밋은 작업 단위로 끊는다. 코드와 문서도 섞지 않는다
 - 작업 브랜치에서는 루트 `package.json` 의 `version` 을 건드리지 않는다
-- 릴리스 자동화는 아직 없다. PR 검사: `ci.yml` = 테스트·타입 검사·화면 빌드, `rust.yml` = Rust 가 바뀐 PR 만 Windows 에서 cargo test
+- 릴리스 자동화는 아직 없다. PR 검사: `ci.yml` = 테스트·타입 검사·화면 빌드, `rust.yml` = Rust 가 바뀐 PR 만 Windows 에서 cargo test, `windows-build.yml` = PR 에 `windows-build` 이름표를 붙이면 시험용 설치 파일(artifact)
 
 ## 명령
 
