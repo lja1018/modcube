@@ -33,3 +33,20 @@ jobs:
           path: target/release/modcube.exe
           if-no-files-found: error
           retention-days: 14
+
+  # 임시: 실제 게임 폴더를 읽을 수 있는지 확인하는 프로그램. 확인이 끝나면 머지 전에 뺀다
+  check:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'windows-build'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cargo build --release --locked -p modcube-game --example check
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static # 다른 설치 없이 켜지게
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: modcube-check
+          path: target/release/examples/check.exe
+          if-no-files-found: error
+          retention-days: 14
