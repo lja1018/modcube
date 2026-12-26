@@ -1,0 +1,18 @@
+[package]
+name = "modcube-skins"
+version = "0.0.0"
+description = "스킨 보관함: 불러오기, 순서, 이름·설명, 삭제"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+encoding_rs = "0.8" # 한글 Windows 에서 만든 zip·readme 의 CP949
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+trash = "5"
+unicode-normalization = "0.1" # Mac 에서 만든 이름의 자모 분리(NFD)를 합쳐 비교
+zip = { version = "2", default-features = false, features = ["deflate", "deflate64"] }
+
+[dev-dependencies]
+tempfile = "3"

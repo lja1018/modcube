@@ -1,0 +1,20 @@
+[package]
+name = "modcube"
+version = "0.0.0" # 쓰지 않음. 앱 버전은 저장소 루트 package.json
+description = "모드큐브: D2R 스킨·모드 병합 도구"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "modcube_lib"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+modcube-skins = { path = "../../../crates/skins" }
+tauri = { version = "2.13", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2" # 두 창이 같은 보관함을 고치지 않게
