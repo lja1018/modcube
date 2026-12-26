@@ -89,6 +89,7 @@ input.name[aria-invalid='true'] { border-color: var(--err); }
 .build .path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .build .push { margin-left: auto; }
 .build input.name { width: 200px; }
-.build code, dialog code { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font-family: ui-monospace, Consolas, monospace; user-select: text; -webkit-user-select: text; }
+/* 누르면 앞의 띄어쓰기까지 통째로 골라진다 */
+.build code, dialog code { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font-family: ui-monospace, Consolas, monospace; white-space: pre; user-select: all; -webkit-user-select: all; }
 .build progress { flex: 1; min-width: 80px; accent-color: var(--accent); }
 dialog ol { margin: 0 0 12px; padding-left: 22px; line-height: 1.8; }

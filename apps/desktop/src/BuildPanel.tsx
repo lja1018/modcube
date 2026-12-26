@@ -23,7 +23,8 @@ export function BuildPanel({ backend, status, on, run, say }: {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [asking, setAsking] = useState(false);
   const [built, setBuilt] = useState<Built | null>(null);
-  const option = `-mod ${status.name} -txt`;
+  // 맨 앞에 띄어쓰기가 한 칸 있어야 배틀넷 앱에서 적용된다
+  const option = ` -mod ${status.name} -txt`;
   const busy = progress !== null;
   const cancelled = useRef(false);
 
