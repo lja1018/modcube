@@ -92,7 +92,14 @@ export interface Originals {
 export interface Built {
   skins: number;
   files: number;
+  /** 여러 스킨에 있어 아래쪽 스킨의 것을 통째로 쓴 파일 */
   overlapped: number;
+  /** 여러 스킨이 바꾼 곳을 합친 파일 */
+  merged: number;
+  /** 여러 스킨이 같은 곳을 다르게 바꿔 아래쪽 스킨의 것을 쓴 곳 */
+  conflicts: number;
+  /** 합치지 못한 파일. 이유가 같은 것끼리 모여 있다 */
+  unmerged: { reason: string; files: string[] }[];
   millis: number;
   /** 실행 옵션을 새로 넣어야 한다 */
   newName: boolean;

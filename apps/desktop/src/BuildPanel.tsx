@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Backend, Built, ModStatus } from './backend.ts';
+import { overlapText } from './built-text.ts';
 import { Dialog } from './Dialog.tsx';
 import { OriginalsLine, type OriginalsState } from './Originals.tsx';
 
@@ -68,9 +69,8 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
     const work = run(async () => {
       const result = await backend.build(state === 'foreign', (done, total) => setProgress({ done, total }));
       const seconds = (result.millis / 1000).toFixed(1);
-      const overlap = result.overlapped > 0 ? ` 겹친 파일 ${result.overlapped}개는 아래쪽 스킨의 것을 넣었습니다.` : '';
-      say(`스킨 ${result.skins}개로 모드를 만들었습니다 (${seconds}초).${overlap}`);
-      if (result.newName || result.keptAs) setBuilt(result);
+      say(`스킨 ${result.skins}개로 모드를 만들었습니다 (${seconds}초).${overlapText(result)}`);
+      if (result.newName || result.keptAs || result.unmerged.length > 0) setBuilt(result);
     });
     // 직접 취소한 것은 오류가 아니다
     await work.catch((e) => say(String(e), !cancelled.current));
@@ -179,6 +179,23 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
             <p>
               원래 있던 모드는 게임 폴더의 <b>mods\{built.keptAs}</b> 로 옮겨 두었습니다.
             </p>
+          )}
+          {built.unmerged.length > 0 && (
+            <>
+              <p>
+                글자 파일 {built.unmerged.reduce((n, u) => n + u.files.length, 0)}개는 합치지 못해 아래쪽 스킨의 것을 통째로 넣었습니다. 이 파일에서
+                위쪽 스킨이 바꾼 글자는 게임에 나오지 않습니다.
+              </p>
+              <ul>
+                {built.unmerged.map(({ reason, files }) => (
+                  <li key={reason}>
+                    {reason}
+                    <br />
+                    <span className="muted">{files.join(', ')}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
           {built.newName && (
             <>

@@ -1,17 +1,21 @@
 //! 모드 만들기.
 //!
-//! 켠 스킨을 목록 순서대로 겹쳐 `<게임>/mods/<이름>/<이름>.mpq/` 를 만든다. 같은 파일은 아래쪽 스킨의 것을 쓴다.
+//! 켠 스킨을 목록 순서대로 겹쳐 `<게임>/mods/<이름>/<이름>.mpq/` 를 만든다.
+//! 여러 스킨에 있는 문자열 파일은 게임 원본과 비교해 합치고, 그 밖의 같은 파일은 아래쪽 스킨의 것을 쓴다.
 //! 작업용 폴더 `mods/.modcube/` 안에 다 만든 뒤 이름만 바꿔 넣으므로, 실패하거나 취소해도 쓰던 모드는 그대로다.
 
+mod merging;
 mod plan;
 
 pub use modcube_game::Game;
 
+use merging::{Merger, Outcome};
+use modcube_game::Originals;
 use modcube_skins::{Error, IoContext, Library, Result, err};
-use plan::Plan;
+use plan::{From, Item, Plan};
 use serde::{Deserialize, Serialize};
 use std::{
-  collections::HashSet,
+  collections::{BTreeMap, HashSet},
   fs, io,
   path::{Path, PathBuf},
   sync::{
@@ -79,8 +83,14 @@ pub struct Status {
 pub struct Built {
   pub skins: usize,
   pub files: usize,
-  /// 여러 스킨에 있어 아래쪽 스킨의 것을 쓴 파일
+  /// 여러 스킨에 있어 아래쪽 스킨의 것을 쓴 파일. 합치지 못한 파일도 들어 있다
   pub overlapped: usize,
+  /// 여러 스킨이 바꾼 곳을 합친 파일
+  pub merged: usize,
+  /// 여러 스킨이 같은 곳을 다르게 바꿔 아래쪽 스킨의 것을 쓴 곳
+  pub conflicts: usize,
+  /// 합치지 못한 파일. 이유가 같은 것끼리 모은다
+  pub unmerged: Vec<Unmerged>,
   pub millis: u64,
   /// 처음 만들었거나 이름이 바뀌어 실행 옵션을 넣어야 한다
   pub new_name: bool,
@@ -88,8 +98,16 @@ pub struct Built {
   pub kept_as: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct Unmerged {
+  pub reason: String,
+  /// `data` 아래의 상대 경로
+  pub files: Vec<String>,
+}
+
 pub struct Builder {
   file: PathBuf,
+  originals: Originals,
   settings: Settings,
 }
 
@@ -210,7 +228,7 @@ impl Builder {
     if settings.game.is_none() {
       settings.game = modcube_game::find();
     }
-    Builder { file, settings }
+    Builder { file, originals: Originals::new(root), settings }
   }
 
   fn update(&mut self, change: impl FnOnce(&mut Settings)) -> Result<()> {
@@ -242,8 +260,8 @@ impl Builder {
   }
 
   pub fn status(&self, lib: &Library) -> Result<Status> {
-    let plan = Plan::new(&lib.sources()?)?;
     let game = self.game().ok();
+    let plan = Plan::new(&lib.sources()?, game.as_ref().and_then(|g| self.original(g)))?;
     let (mut state, mut can_restore) = (State::None, false);
     if let Some(g) = &game {
       let p = Places::new(&g.path, &self.settings.name);
@@ -258,6 +276,11 @@ impl Builder {
     Ok(Status { game, name: self.settings.name.clone(), state, can_restore, risky: plan.risky })
   }
 
+  /// 비교할 원본이 준비되어 있으면 그 버전
+  fn original<'a>(&self, game: &'a Game) -> Option<&'a str> {
+    game.version.as_deref().filter(|v| self.originals.has(v))
+  }
+
   /// `progress` 는 (끝낸 파일, 전체 파일). `replace_foreign` 은 다른 곳에서 만든 같은 이름의 모드를 옮겨 두고 만들지
   pub fn build(&mut self, lib: &Library, replace_foreign: bool, cancel: &AtomicBool, progress: &mut dyn FnMut(usize, usize)) -> Result<Built> {
     let started = Instant::now();
@@ -266,7 +289,16 @@ impl Builder {
     if sources.is_empty() {
       return err("켜져 있는 스킨이 없습니다. 모드에 넣을 스킨을 켜 주세요");
     }
-    let plan = Plan::new(&sources)?;
+    let original = self.original(&game);
+    let mut plan = Plan::new(&sources, original)?;
+    let mut merger = Merger::default();
+    if plan.merges() {
+      merger = Merger::new(original.and_then(|v| self.originals.open(v).ok()));
+      if original.is_some() && !merger.ready() {
+        // 원본이 깨져 있으면 없는 것과 같다. 원본을 다시 준비한 뒤에는 모드를 다시 만들어야 한다고 알린다
+        plan = Plan::new(&sources, None)?;
+      }
+    }
     if plan.files.is_empty() {
       return err("켜 둔 스킨에 게임 파일이 하나도 없습니다");
     }
@@ -282,11 +314,14 @@ impl Builder {
     }
 
     remove_dir(&p.new)?;
-    let made = write_mod(&p.new, &name, &plan, &sources.iter().map(|s| s.name.clone()).collect::<Vec<_>>(), cancel, progress);
-    if let Err(e) = made {
-      let _ = remove_dir(&p.new);
-      return Err(e);
-    }
+    let made = write_mod(&p.new, &name, &plan, &sources.iter().map(|s| s.name.clone()).collect::<Vec<_>>(), &merger, cancel, progress);
+    let merging = match made {
+      Ok(m) => m,
+      Err(e) => {
+        let _ = remove_dir(&p.new);
+        return Err(e);
+      }
+    };
     let mut kept_as = None;
     if foreign {
       // 남이 만든 모드는 '이전 모드' 처럼 다음번에 지워지면 안 되므로 따로 옮겨 둔다
@@ -311,7 +346,10 @@ impl Builder {
     Ok(Built {
       skins: sources.len(),
       files: plan.files.len(),
-      overlapped: plan.overlapped,
+      overlapped: plan.overlapped + merging.unmerged.iter().map(|u| u.files.len()).sum::<usize>(),
+      merged: merging.merged,
+      conflicts: merging.conflicts,
+      unmerged: merging.unmerged,
       millis: started.elapsed().as_millis() as u64,
       new_name,
       kept_as,
@@ -337,7 +375,23 @@ impl Builder {
   }
 }
 
-fn write_mod(dest: &Path, name: &str, plan: &Plan, skins: &[String], cancel: &AtomicBool, progress: &mut dyn FnMut(usize, usize)) -> Result<()> {
+/// 합친 파일들의 결과를 모은 것
+#[derive(Default)]
+struct Merging {
+  merged: usize,
+  conflicts: usize,
+  unmerged: Vec<Unmerged>,
+}
+
+fn write_mod(
+  dest: &Path,
+  name: &str,
+  plan: &Plan,
+  skins: &[String],
+  merger: &Merger,
+  cancel: &AtomicBool,
+  progress: &mut dyn FnMut(usize, usize),
+) -> Result<Merging> {
   let mpq = dest.join(format!("{name}.mpq"));
   let data = mpq.join("data");
   create_dir(&data)?;
@@ -345,21 +399,32 @@ fn write_mod(dest: &Path, name: &str, plan: &Plan, skins: &[String], cancel: &At
   for d in dirs {
     create_dir(&d)?;
   }
-  copy_all(&data, plan, cancel, progress)?;
+  let merging = write_all(&data, plan, merger, cancel, progress)?;
   let json = |v: serde_json::Value| format!("{v:#}\n");
   // savepath "../" = 모드 없이 하던 캐릭터를 그대로 쓴다
   let info = mpq.join("modinfo.json");
   fs::write(&info, json(serde_json::json!({ "name": name, "savepath": "../" }))).at("모드 정보 쓰기", &info)?;
   let mark = Marker { app: "modcube".into(), fingerprint: plan.fingerprint.clone(), skins: skins.to_vec() };
   let path = dest.join(MARKER);
-  fs::write(&path, json(serde_json::to_value(mark).map_err(|e| Error(e.to_string()))?)).at("모드 정보 쓰기", &path)
+  fs::write(&path, json(serde_json::to_value(mark).map_err(|e| Error(e.to_string()))?)).at("모드 정보 쓰기", &path)?;
+  Ok(merging)
 }
 
-/// 여러 코어로 나눠 복사한다. 하나라도 실패하면 모두 멈춘다
-fn copy_all(data: &Path, plan: &Plan, cancel: &AtomicBool, progress: &mut dyn FnMut(usize, usize)) -> Result<()> {
+/// 파일 하나를 복사하거나 합쳐서 넣는다
+fn write_item(f: &Item, to: &Path, merger: &Merger) -> Result<Outcome> {
+  let (n, outcome) = match &f.from {
+    From::Copy(from) => (fs::copy(from, to).at("스킨 복사", from)?, Outcome::Same),
+    From::Merge(parts) => merger.write(&f.rel, parts, to)?,
+  };
+  if n == f.size { Ok(outcome) } else { err(format!("복사하는 동안 스킨 파일이 바뀌었습니다. 다시 눌러 주세요 ({})", f.rel)) }
+}
+
+/// 여러 코어로 나눠 넣는다. 하나라도 실패하면 모두 멈춘다
+fn write_all(data: &Path, plan: &Plan, merger: &Merger, cancel: &AtomicBool, progress: &mut dyn FnMut(usize, usize)) -> Result<Merging> {
   let total = plan.files.len();
   let (next, stop, failed) = (AtomicUsize::new(0), AtomicBool::new(false), Mutex::new(None));
   let workers = thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 16).min(total);
+  let (mut merging, mut unmerged) = (Merging::default(), BTreeMap::<String, Vec<String>>::new());
   progress(0, total);
   thread::scope(|scope| {
     let (tx, rx) = mpsc::channel();
@@ -368,22 +433,29 @@ fn copy_all(data: &Path, plan: &Plan, cancel: &AtomicBool, progress: &mut dyn Fn
       scope.spawn(move || {
         while !stop.load(Ordering::Relaxed) && !cancel.load(Ordering::Relaxed) {
           let Some(f) = plan.files.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
-          let copied = fs::copy(&f.from, data.join(&f.rel)).at("스킨 복사", &f.from).and_then(|n| {
-            if n == f.size { Ok(()) } else { err(format!("복사하는 동안 스킨 파일이 바뀌었습니다. 다시 눌러 주세요 ({})", f.rel)) }
-          });
-          if let Err(e) = copied {
-            failed.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(e);
-            stop.store(true, Ordering::Relaxed);
-            break;
+          match write_item(f, &data.join(&f.rel), merger) {
+            Ok(outcome) => drop(tx.send((f, outcome))),
+            Err(e) => {
+              failed.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(e);
+              stop.store(true, Ordering::Relaxed);
+              break;
+            }
           }
-          let _ = tx.send(());
         }
       });
     }
     drop(tx);
     // 화면에는 너무 자주 알리지 않는다
     let mut told = Instant::now();
-    for (done, ()) in rx.iter().enumerate() {
+    for (done, (f, outcome)) in rx.iter().enumerate() {
+      match outcome {
+        Outcome::Same => {}
+        Outcome::Merged(conflicts) => {
+          merging.merged += 1;
+          merging.conflicts += conflicts;
+        }
+        Outcome::Whole(reason) => unmerged.entry(reason).or_default().push(f.rel.clone()),
+      }
       if told.elapsed() > Duration::from_millis(50) {
         progress(done + 1, total);
         told = Instant::now();
@@ -397,7 +469,14 @@ fn copy_all(data: &Path, plan: &Plan, cancel: &AtomicBool, progress: &mut dyn Fn
     return err("모드 만들기를 취소했습니다. 쓰던 모드는 그대로입니다");
   }
   progress(total, total);
-  Ok(())
+  merging.unmerged = unmerged
+    .into_iter()
+    .map(|(reason, mut files)| {
+      files.sort_unstable();
+      Unmerged { reason, files }
+    })
+    .collect();
+  Ok(merging)
 }
 
 #[cfg(test)]

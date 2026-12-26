@@ -75,6 +75,10 @@ export function App({ backend }: { backend: Backend }) {
   const runOrSay = useCallback((work?: () => Promise<unknown>) => run(work).catch((e) => say(String(e), true)), [run, say]);
 
   const originals = useOriginals(backend, status?.game ?? null);
+  // 비교용 원본이 생기거나 없어지면 만들어 둔 모드가 지금과 달라질 수 있다
+  useEffect(() => {
+    if (originals.info) void runOrSay();
+  }, [originals.info, runOrSay]);
 
   // 여러 개를 받으면 하나씩 확인받는다
   const queue = useRef<string[]>([]);

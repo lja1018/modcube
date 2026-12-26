@@ -8,9 +8,12 @@ publish = false
 
 [dependencies]
 modcube-game = { path = "../game" }
+modcube-merge = { path = "../merge" }
 modcube-skins = { path = "../skins" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [dev-dependencies]
+flate2 = "1"
+md-5 = "0.10"
 tempfile = "3"

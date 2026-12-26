@@ -112,8 +112,10 @@ fn name_mod(lib: Shared, making: Making, name: &str) -> Reply<()> {
 }
 
 #[tauri::command(async)]
-fn build_mod(lib: Shared, making: Making, cancel: State<Cancel>, replace_foreign: bool, progress: Channel<(usize, usize)>) -> Reply<Built> {
+fn build_mod(lib: Shared, making: Making, originals: State<Mutex<Originals>>, cancel: State<Cancel>, replace_foreign: bool, progress: Channel<(usize, usize)>) -> Reply<Built> {
   cancel.0.store(false, Ordering::Relaxed);
+  // 비교용 원본을 준비하는 중이면 끝날 때까지 기다린다. 준비에 실패해도 모드는 만든다
+  with_originals(&making, &originals, |_, _| Ok(()))?;
   with_both(&lib, &making, |l, b| b.build(l, replace_foreign, &cancel.0, &mut |done, total| drop(progress.send((done, total)))))
 }
 
