@@ -2,6 +2,8 @@ import { useState } from 'react';
 import type { Choice, Inspection } from './backend.ts';
 import { Dialog } from './Dialog.tsx';
 import { nameKey, problems, startRows, toChoices, type Problem, type Row } from './import-plan.ts';
+import { resolve } from './place-plan.ts';
+import { isPlaced, Places } from './Places.tsx';
 
 const PROBLEM: Record<Problem, string> = {
   empty: '이름을 입력해 주세요',
@@ -16,7 +18,7 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
   onImport: (choices: Choice[]) => Promise<void>;
   onCancel: () => void;
 }) {
-  const { source, candidates, skipped } = inspection;
+  const { source, candidates, skipped, stray } = inspection;
   const [rows, setRows] = useState(() => startRows(inspection));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -25,6 +27,8 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
   const found = problems(rows, existing);
   const picked = rows.filter((r) => r.picked).length;
   const same = rows.filter((r) => r.picked && have.has(nameKey(r.name))).length;
+  const placed = candidates.map((c, i) => resolve(c.loose, rows[i]!.placing));
+  const waiting = rows.some((r, i) => r.picked && !isPlaced(placed[i]!));
   const many = candidates.length > 1;
   const lost = skipped.reduce((n, s) => n + s.files, 0);
 
@@ -34,7 +38,7 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
     setBusy(true);
     setError('');
     try {
-      await onImport(toChoices(rows, existing));
+      await onImport(toChoices(rows, existing, candidates));
     } catch (e) {
       setError(String(e));
       setBusy(false);
@@ -109,6 +113,12 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
             );
           })}
         </ul>
+        {candidates.map(
+          (c, i) =>
+            c.loose.length > 0 &&
+            rows[i]!.picked && <Places key={i} loose={c.loose} placing={rows[i]!.placing} resolved={placed[i]!} onChange={(placing) => edit(i, { placing })} />,
+        )}
+        {stray > 0 && <p className="warn">스킨 폴더 밖에 따로 들어 있는 파일 {stray}개는 넣지 않습니다.</p>}
         {skipped.length > 0 && (
           <details className="skipped">
             <summary className="warn">파일 {lost}개를 꺼내지 못해 빼고 추가합니다. 눌러서 보기</summary>
@@ -127,7 +137,7 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
           <button type="button" disabled={busy} onClick={onCancel}>
             취소
           </button>
-          <button className="primary" disabled={busy || picked === 0 || found.some(Boolean)}>
+          <button className="primary" disabled={busy || picked === 0 || waiting || found.some(Boolean)}>
             {busy ? '추가하는 중…' : many ? `${picked}개 추가` : '추가'}
           </button>
         </div>

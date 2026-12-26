@@ -36,7 +36,7 @@ impl Bench {
       put(&src, rel, body);
     }
     let i = self.lib.inspect(&src, &Vec::new).unwrap();
-    self.lib.import(i.id, &[Choice { index: 0, name: name.into(), replace: false }]).unwrap();
+    self.lib.import(i.id, &[Choice { index: 0, name: name.into(), replace: false, places: vec![] }]).unwrap();
   }
   fn build(&mut self) -> Result<Built> {
     self.builder.build(&self.lib, false, &AtomicBool::new(false), &mut |_, _| {})
@@ -177,7 +177,7 @@ fn remembers_the_folder_and_name() {
 fn builds_real_skins() {
   let mut b = setup();
   let i = b.lib.inspect(Path::new(&std::env::var("MODCUBE_REAL").unwrap()), &Vec::new).unwrap();
-  let all: Vec<_> = i.candidates.iter().enumerate().map(|(index, c)| Choice { index, name: c.name.clone(), replace: false }).collect();
+  let all: Vec<_> = i.candidates.iter().enumerate().map(|(index, c)| Choice { index, name: c.name.clone(), replace: false, places: vec![] }).collect();
   b.lib.import(i.id, &all).unwrap();
   for _ in 0..3 {
     println!("{:?}", b.build().unwrap());

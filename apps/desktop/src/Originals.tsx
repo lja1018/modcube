@@ -5,7 +5,7 @@ import { Dialog } from './Dialog.tsx';
 export interface OriginalsState {
   /** 준비하는 중이면 null */
   info: Originals | null;
-  prepare: () => Promise<void>;
+  prepare: () => Promise<Originals>;
   remove: (version: string) => Promise<void>;
 }
 
@@ -18,13 +18,14 @@ export function useOriginals(backend: Backend, game: ModStatus['game']): Origina
     const id = ++latest.current;
     const got = await work;
     if (id === latest.current) setInfo(got);
+    return got;
   }, []);
   const prepare = useCallback(() => {
     setInfo(null);
     const failed = (e: unknown): Originals => ({ current: null, missing: 0, kept: [], error: String(e) });
     return show(backend.prepareOriginals().catch(failed));
   }, [backend, show]);
-  const remove = useCallback((version: string) => show(backend.deleteOriginal(version)), [backend, show]);
+  const remove = useCallback(async (version: string) => void (await show(backend.deleteOriginal(version))), [backend, show]);
 
   const path = game?.path;
   const version = game?.version;

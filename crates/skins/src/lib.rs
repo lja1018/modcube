@@ -9,6 +9,7 @@ mod import;
 mod library;
 mod mpq;
 mod name;
+mod place;
 mod scan;
 mod text;
 
@@ -17,3 +18,4 @@ pub use import::Candidate;
 pub use library::{Choice, Inspection, Library, Overlap, Skin, Source};
 pub use mpq::Skipped;
 pub use name::key;
+pub use place::Loose;

@@ -2,7 +2,7 @@ use crate::{
   error::{Error, IoContext, Result, err},
   import::{self, Candidate, Found},
   mpq::Skipped,
-  name, scan, text,
+  name, place, scan, text,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -51,6 +51,10 @@ pub struct Inspection {
   pub candidates: Vec<Candidate>,
   /// mpq 에서 꺼내지 못해 빠지는 파일
   pub skipped: Vec<Skipped>,
+  /// 폴더 구조가 있는 스킨에 섞여 있어 넣지 않는 파일 수
+  pub stray: usize,
+  /// 폴더 없이 파일만 들었는데 게임 파일 이름을 아직 모른다. 게임 원본을 준비한 뒤 다시 살펴봐야 한다
+  pub needs_game: bool,
 }
 
 /// 후보 중 무엇을 어떤 이름으로 넣을지
@@ -60,6 +64,9 @@ pub struct Choice {
   pub name: String,
   /// 같은 이름이 있으면 바꿔 넣는다. 순서와 켜짐은 그대로 둔다
   pub replace: bool,
+  /// 폴더 구조가 없는 스킨에서 `Candidate::loose` 의 파일마다 넣을 폴더. `None` 은 빼는 파일
+  #[serde(default)]
+  pub places: Vec<Option<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -330,7 +337,7 @@ impl Library {
   }
 
   /// 받은 것 안에서 스킨을 찾는다. 넣거나(`import`) 그만둘(`cancel`) 때까지 후보를 기억한다
-  /// `known` 은 게임 파일 이름들. mpq 에 이름이 적혀 있지 않을 때만 부른다
+  /// `known` 은 게임 파일 이름들. mpq 에 이름이 적혀 있지 않거나 폴더 없이 파일만 들었을 때만 부른다
   pub fn inspect(&mut self, path: &Path, known: &dyn Fn() -> Vec<String>) -> Result<Inspection> {
     let real = path.canonicalize().at("파일 열기", path)?;
     let home = self.root.canonicalize().at("보관함 읽기", &self.root)?;
@@ -341,23 +348,29 @@ impl Library {
     self.next_id += 1;
     let staging = self.staging().join(id.to_string());
     fs::create_dir_all(&staging).at("임시 폴더 만들기", &staging)?;
-    let (mut found, skipped) = match import::open(path, &staging, known) {
+    let mut opened = match import::open(path, &staging, known) {
       Ok(s) => s,
       Err(e) => {
         remove_dir(&staging)?;
         return Err(e);
       }
     };
-    for f in &mut found {
+    for f in &mut opened.found {
       f.candidate.exists = self.index(&f.candidate.name).is_ok();
     }
     let out = Inspection {
       id,
       source: name::nfc(&path.file_name().unwrap_or_default().to_string_lossy()),
-      candidates: found.iter().map(|f| f.candidate.clone()).collect(),
-      skipped,
+      candidates: opened.found.iter().map(|f| f.candidate.clone()).collect(),
+      skipped: opened.skipped,
+      stray: opened.stray,
+      needs_game: opened.needs_names,
     };
-    self.pending.insert(id, Pending { found, staging });
+    if opened.needs_names {
+      remove_dir(&staging)?;
+      return Ok(out);
+    }
+    self.pending.insert(id, Pending { found: opened.found, staging });
     Ok(out)
   }
 
@@ -383,7 +396,7 @@ impl Library {
       if old.is_some() && !c.replace {
         return err(format!("{new} 스킨이 이미 있습니다. 다른 이름을 쓰거나 기존 스킨을 바꾸도록 체크해 주세요"));
       }
-      plan.push((f, new, old));
+      plan.push((f, new, old, files_to_copy(f, &c.places)?));
     }
     if plan.is_empty() {
       return err("추가할 스킨을 골라 주세요");
@@ -391,10 +404,10 @@ impl Library {
 
     // 전부 복사해 둔 다음에야 보관함을 바꾼다
     let mut ready = Vec::new();
-    for (n, (f, _, old)) in plan.iter().enumerate() {
+    for (n, (f, _, old, files)) in plan.iter().enumerate() {
       let tmp = self.skins().join(format!("{NEW}{id}-{n}"));
       let keep = old.map(|i| self.skins().join(&self.items[i].name));
-      if let Err(e) = copy_skin(f, keep.as_deref(), &tmp) {
+      if let Err(e) = copy_skin(f, files, keep.as_deref(), &tmp) {
         for t in ready.iter().chain([&tmp]) {
           remove_dir(t)?;
         }
@@ -403,7 +416,7 @@ impl Library {
       ready.push(tmp);
     }
 
-    let plan: Vec<_> = plan.into_iter().map(|(_, new, old)| (new, old)).collect();
+    let plan: Vec<_> = plan.into_iter().map(|(_, new, old, _)| (new, old)).collect();
     let mut done = Vec::new();
     for ((new, old), tmp) in plan.into_iter().zip(ready) {
       match old {
@@ -432,18 +445,29 @@ impl Library {
   }
 }
 
-/// 게임 폴더와 설명·예시 그림만 복사한다. 새 것에 설명이나 그림이 없으면 교체되는 스킨의 것을 물려받는다
-fn copy_skin(f: &Found, replaced: Option<&Path>, dest: &Path) -> Result<()> {
-  fs::create_dir_all(dest).at("폴더 만들기", dest)?;
+/// 복사할 파일과 스킨 안에서의 경로
+fn files_to_copy(f: &Found, places: &[Option<String>]) -> Result<Vec<(PathBuf, String)>> {
+  if !f.loose.is_empty() {
+    let targets = place::targets(&f.candidate.loose, places)?;
+    return Ok(targets.into_iter().map(|(i, to)| (f.loose[i].clone(), to)).collect());
+  }
+  let mut out = Vec::new();
   for d in scan::game_dirs(&f.root)? {
-    let base = dest.join(d.name.to_lowercase());
-    for rel in scan::files_under(&d.path)? {
-      let (from, to) = (d.path.join(&rel), base.join(&rel));
-      if let Some(p) = to.parent() {
-        fs::create_dir_all(p).at("폴더 만들기", p)?;
-      }
-      fs::copy(&from, &to).at("스킨 복사", &from)?;
+    let base = d.name.to_lowercase();
+    out.extend(scan::files_under(&d.path)?.into_iter().map(|rel| (d.path.join(&rel), format!("{base}/{rel}"))));
+  }
+  Ok(out)
+}
+
+/// 게임 파일과 설명·예시 그림만 복사한다. 새 것에 설명이나 그림이 없으면 교체되는 스킨의 것을 물려받는다
+fn copy_skin(f: &Found, files: &[(PathBuf, String)], replaced: Option<&Path>, dest: &Path) -> Result<()> {
+  fs::create_dir_all(dest).at("폴더 만들기", dest)?;
+  for (from, to) in files {
+    let to = dest.join(to);
+    if let Some(p) = to.parent() {
+      fs::create_dir_all(p).at("폴더 만들기", p)?;
     }
+    fs::copy(from, &to).at("스킨 복사", from)?;
   }
   let extra = |mine: &Option<PathBuf>, find: fn(&Path) -> Option<PathBuf>| mine.clone().or_else(|| replaced.and_then(find));
   if let Some(p) = extra(&f.readme, scan::readme_in) {

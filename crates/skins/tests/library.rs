@@ -50,7 +50,7 @@ fn zip(path: &Path, files: &[(&str, &str)]) {
 }
 
 fn pick(index: usize, name: &str) -> Choice {
-  Choice { index, name: name.into(), replace: false }
+  Choice { index, name: name.into(), replace: false, places: Vec::new() }
 }
 
 impl Box_ {
@@ -114,11 +114,51 @@ fn explains_what_it_cannot_import() {
   let cases = [("escape.zip", "안전하지 않은"), ("loose.zip", "ohm_rune.sprite"), ("broken.zip", "깨졌을 수"), ("a.rar", "rar"), ("a.mpq", "잘려"), ("a.txt", "zip, mpq 파일이나 폴더만")];
   for (file, why) in cases {
     let p = b.dir.path().join(file);
-    let e = b.lib.inspect(&p, &Vec::new).unwrap_err().to_string();
+    let e = b.lib.inspect(&p, &|| vec!["hd/a.sprite".into()]).unwrap_err().to_string();
     assert!(e.contains(why), "{file}: {e}");
   }
   assert!(!b.dir.path().join("밖.txt").exists());
   assert_eq!((b.names().len(), b.left_in("importing")), (0, 0));
+}
+
+#[test]
+fn puts_loose_files_where_the_game_keeps_them() {
+  let mut b = setup();
+  let names = || ["global/excel/misc.txt", "global/excel/base/misc.txt", "hd/ui/a.sprite"].map(String::from).to_vec();
+  let z = b.dir.path().join("낱개.zip");
+  zip(&z, &[("묶음/misc.txt", "표"), ("묶음/A.sprite", "그림"), ("묶음/new.sprite", "새 그림"), ("묶음/설명.url", "x"), ("묶음/readme.txt", "만든이"), ("묶음/image.png", "p")]);
+
+  let i = b.lib.inspect(&z, &Vec::new).unwrap();
+  assert!(i.needs_game && i.candidates.is_empty(), "이름 목록이 없으면 먼저 준비해야 한다");
+  assert_eq!(b.left_in("importing"), 0);
+
+  let i = b.lib.inspect(&z, &names).unwrap();
+  let c = &i.candidates[0];
+  let loose: Vec<_> = c.loose.iter().map(|l| (l.name.as_str(), l.folders.len())).collect();
+  assert_eq!((c.name.as_str(), c.description.as_str(), i.needs_game), ("낱개", "만든이", false));
+  assert_eq!(loose, [("묶음/A.sprite", 1), ("묶음/misc.txt", 2), ("묶음/new.sprite", 0)]);
+
+  let with = |places: [Option<&str>; 3]| Choice { places: places.map(|p| p.map(String::from)).to_vec(), ..pick(0, "낱개") };
+  assert!(b.lib.import(i.id, &[pick(0, "낱개")]).is_err(), "자리를 정하지 않으면 넣지 않는다");
+  assert!(b.lib.import(i.id, &[with([Some("../.."), None, None])]).is_err());
+  assert_eq!(b.left_in("skins"), 0);
+  b.lib.import(i.id, &[with([Some("hd/ui"), Some("global/excel/base"), None])]).unwrap();
+  let s = &b.lib.list().unwrap()[0];
+  assert_eq!((s.files, s.has_image), (2, true));
+  assert_eq!(b.read("낱개/hd/ui/A.sprite"), "그림");
+  assert_eq!(b.read("낱개/global/excel/base/misc.txt"), "표");
+}
+
+#[test]
+fn counts_files_left_outside_the_game_folders() {
+  let mut b = setup();
+  let src = b.dir.path().join("src");
+  for f in ["Foo.mpq/data/hd/a", "Foo.mpq/modinfo.json", "readme.txt", "미리보기.png", "설명서.txt", "misc.txt", "new.sprite"] {
+    put(&src, f, "1");
+  }
+  let i = b.lib.inspect(&src, &|| vec!["global/excel/misc.txt".into()]).unwrap();
+  assert_eq!((i.candidates.len(), i.stray), (1, 2), "misc.txt 와 new.sprite 만 센다");
+  assert!(i.candidates[0].loose.is_empty());
 }
 
 #[test]
@@ -156,7 +196,7 @@ fn replacing_keeps_place_state_and_missing_extras() {
   put(&src, "hd/new", "2");
   let i = b.lib.inspect(&src, &Vec::new).unwrap();
   assert!(b.lib.import(i.id, &[pick(0, "나")]).unwrap_err().to_string().contains("이미"));
-  b.lib.import(i.id, &[Choice { index: 0, name: "나".into(), replace: true }]).unwrap();
+  b.lib.import(i.id, &[Choice { index: 0, name: "나".into(), replace: true, places: Vec::new() }]).unwrap();
   assert_eq!(b.names(), ["가", "나", "다"]);
   let s = &b.lib.list().unwrap()[1];
   assert_eq!((s.enabled, s.files, s.description.as_str()), (false, 1, "내가 쓴 설명"));
@@ -263,4 +303,46 @@ fn imports_real_skins() {
     println!("{:3}개 그림:{} {} | {} {:?}", s.files, s.has_image, s.name, s.description, s.overlaps.iter().map(|o| (&o.name, o.files)).collect::<Vec<_>>());
   }
   println!("스킨 {} 파일 {}", l.len(), l.iter().map(|s| s.files).sum::<usize>());
+}
+
+/// 실제 스킨의 폴더 구조를 없앤 뒤 제자리를 찾는지 확인:
+/// MODCUBE_REAL=<스킨 폴더들이 든 폴더> MODCUBE_NAMES=<게임 파일 이름이 한 줄에 하나> cargo test --release -p modcube-skins -- --ignored --nocapture finds_places
+#[test]
+#[ignore = "실제 스킨과 게임 파일 목록이 필요하다"]
+fn finds_places_for_real_skins() {
+  let mut b = setup();
+  let list = fs::read_to_string(std::env::var("MODCUBE_NAMES").unwrap()).unwrap();
+  let names = || list.lines().map(String::from).collect::<Vec<_>>();
+  let i = b.lib.inspect(Path::new(&std::env::var("MODCUBE_REAL").unwrap()), &Vec::new).unwrap();
+  let all: Vec<_> = i.candidates.iter().enumerate().map(|(n, c)| pick(n, &c.name)).collect();
+  b.lib.import(i.id, &all).unwrap();
+  let (mut one, mut many, mut none, mut wrong) = (0, 0, 0, Vec::new());
+  for s in b.lib.sources().unwrap() {
+    // 이름이 같은 파일이 여럿이면 번호 폴더로 나눠 담는다
+    let flat = b.dir.path().join("flat").join(&s.name);
+    for (n, rel) in s.files.iter().enumerate() {
+      let to = flat.join(n.to_string()).join(rel.rsplit('/').next().unwrap());
+      fs::create_dir_all(to.parent().unwrap()).unwrap();
+      fs::copy(s.dir.join(rel), to).unwrap();
+    }
+    let start = std::time::Instant::now();
+    let Ok(i) = b.lib.inspect(&flat, &names) else {
+      println!("맞는 이름이 없음: {} ({}개)", s.name, s.files.len());
+      none += s.files.len();
+      continue;
+    };
+    println!("{:?} {}", start.elapsed(), s.name);
+    for l in &i.candidates[0].loose {
+      let n: usize = l.name.split('/').next().unwrap().parse().unwrap();
+      let home = modcube_skins::key(s.files[n].rsplit_once('/').unwrap().0);
+      match l.folders.len() {
+        0 => none += 1,
+        _ if !l.folders.contains(&home) => wrong.push((s.files[n].clone(), l.folders.clone())),
+        1 => one += 1,
+        _ => many += 1,
+      }
+    }
+  }
+  println!("하나 {one} 여럿 {many} 없음 {none} 틀림 {}", wrong.len());
+  assert!(wrong.is_empty(), "{wrong:#?}");
 }

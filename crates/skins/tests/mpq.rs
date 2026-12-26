@@ -147,7 +147,7 @@ impl Desk {
   }
   fn take(&mut self, i: &Inspection) -> PathBuf {
     let name = i.candidates[0].name.clone();
-    self.lib.import(i.id, &[Choice { index: 0, name: name.clone(), replace: false }]).unwrap();
+    self.lib.import(i.id, &[Choice { index: 0, name: name.clone(), replace: false, places: Vec::new() }]).unwrap();
     self.at("lib/skins").join(name)
   }
 }
