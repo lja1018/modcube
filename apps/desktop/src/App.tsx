@@ -1,0 +1,219 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Backend, Choice, Inspection, Skin } from './backend.ts';
+import { DeleteDialog, OverlapDialog, PictureDialog, TextDialog } from './dialogs.tsx';
+import { ImportDialog } from './ImportDialog.tsx';
+import { moved } from './order.ts';
+import { SkinTable, type Action } from './SkinTable.tsx';
+
+interface Notice {
+  id: number;
+  bad: boolean;
+  text: string;
+}
+
+interface Asking {
+  inspection: Inspection;
+  /** 넣었거나 취소했으면 부른다. 다음 파일로 넘어간다 */
+  done: () => void;
+}
+
+export function App({ backend }: { backend: Backend }) {
+  const [skins, setSkins] = useState<Skin[] | null>(null);
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const [checking, setChecking] = useState('');
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const [open, setOpen] = useState<{ action: Action; skin: Skin } | null>(null);
+  const [hover, setHover] = useState(false);
+
+  const noticeId = useRef(0);
+  const say = useCallback((text: string, bad = false) => {
+    const id = ++noticeId.current;
+    setNotices((all) => [...all, { id, bad, text }]);
+    if (!bad) setTimeout(() => setNotices((all) => all.filter((n) => n.id !== id)), 5000);
+  }, []);
+
+  // 바꾸는 일은 하나씩 차례로 하고, 밀린 일이 없을 때만 목록을 다시 받는다 (빠르게 누를 때 예전 상태로 깜빡이지 않게)
+  const tail = useRef<Promise<unknown>>(Promise.resolve());
+  const waiting = useRef(0);
+  const run = useCallback(
+    (work?: () => Promise<unknown>): Promise<void> => {
+      waiting.current++;
+      const result = tail.current.then(async () => {
+        try {
+          await work?.();
+        } finally {
+          waiting.current--;
+          if (waiting.current === 0) {
+            try {
+              const list = await backend.list();
+              if (waiting.current === 0) setSkins(list);
+            } catch (e) {
+              setSkins((old) => old ?? []);
+              say(String(e), true);
+            }
+          }
+        }
+      });
+      tail.current = result.catch(() => {});
+      return result;
+    },
+    [backend, say],
+  );
+  const runOrSay = useCallback((work?: () => Promise<unknown>) => run(work).catch((e) => say(String(e), true)), [run, say]);
+
+  // 여러 개를 받으면 하나씩 확인받는다
+  const queue = useRef<string[]>([]);
+  const importing = useRef(false);
+  const receive = useCallback(
+    async (paths: string[]) => {
+      queue.current.push(...paths);
+      if (importing.current) return;
+      importing.current = true;
+      for (let path = queue.current.shift(); path !== undefined; path = queue.current.shift()) {
+        const file = path.split(/[/\\]/).pop() || path;
+        setChecking(file);
+        try {
+          const inspection = await backend.inspect(path);
+          setChecking('');
+          await new Promise<void>((done) => setAsking({ inspection, done }));
+          setAsking(null);
+        } catch (e) {
+          say(`${file}: ${String(e)}`, true);
+        }
+      }
+      setChecking('');
+      importing.current = false;
+    },
+    [backend, say],
+  );
+
+  useEffect(() => void runOrSay(), [runOrSay]);
+  useEffect(() => backend.onDrop({ hover: setHover, drop: (paths) => void receive(paths) }), [backend, receive]);
+
+  const pickAndReceive = (what: 'zip' | 'folder') =>
+    backend.pick(what).then(receive, (e) => say(String(e), true));
+
+  const pickPicture = async (skin: Skin): Promise<boolean> => {
+    try {
+      const [path] = await backend.pick('picture');
+      if (path === undefined) return false;
+      await run(() => backend.setPicture(skin.name, path));
+      return true;
+    } catch (e) {
+      say(String(e), true);
+      return false;
+    }
+  };
+
+  const commit = async (inspection: Inspection, choices: Choice[], done: () => void) => {
+    let names: string[] = [];
+    await run(async () => {
+      names = await backend.commit(inspection.id, choices);
+    });
+    say(names.length === 1 ? `${names[0]} 스킨을 추가했습니다` : `스킨 ${names.length}개를 추가했습니다`);
+    done();
+  };
+
+  const act = (action: Action, skin: Skin) => {
+    if (action === 'folder') backend.openFolder(skin.name).catch((e) => say(String(e), true));
+    else if (action === 'setPicture') void pickPicture(skin);
+    else setOpen({ action, skin });
+  };
+
+  const enable = (name: string, enabled: boolean) => {
+    setSkins((all) => all && all.map((s) => (s.name === name ? { ...s, enabled } : s)));
+    void runOrSay(() => backend.enable(name, enabled));
+  };
+  const move = (name: string, to: number) => {
+    setSkins((all) => all && moved(all, all.findIndex((s) => s.name === name), to));
+    void runOrSay(() => backend.move(name, to));
+  };
+
+  const close = () => setOpen(null);
+  const names = skins?.map((s) => s.name) ?? [];
+
+  return (
+    <>
+      <header>
+        <h1>모드큐브</h1>
+        <button type="button" className="primary" onClick={() => pickAndReceive('zip')}>
+          zip 파일 추가
+        </button>
+        <button type="button" onClick={() => pickAndReceive('folder')}>
+          폴더 추가
+        </button>
+        <button type="button" onClick={() => void runOrSay()}>
+          새로고침
+        </button>
+        <span className="muted" role="status">
+          {checking ? `${checking} 살펴보는 중입니다…` : skins && skins.length > 0 && `스킨 ${skins.length}개 중 ${skins.filter((s) => s.enabled).length}개를 사용 중입니다`}
+        </span>
+      </header>
+
+      {notices.length > 0 && (
+        <ul className="notices">
+          {notices.map((n) => (
+            <li key={n.id} className={n.bad ? 'bad' : undefined} role={n.bad ? 'alert' : 'status'}>
+              <span>{n.text}</span>
+              <button type="button" className="link" aria-label="알림 닫기" onClick={() => setNotices(notices.filter((o) => o.id !== n.id))}>
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {skins?.length === 0 && (
+        <main className="empty">
+          <p>아직 추가한 스킨이 없습니다.</p>
+          <p className="muted">
+            스킨 zip 파일이나 폴더를 이 창에 끌어다 놓으세요.
+          </p>
+        </main>
+      )}
+      {skins && skins.length > 0 && <p className="guide">겹치는 부분은 아래쪽의 스킨으로 덮어씌워집니다. 스킨을 위아래로 끌어서 순서를 바꿀 수 있습니다.</p>}
+      {skins && skins.length > 0 && <SkinTable skins={skins} onEnable={enable} onMove={move} onAction={act} />}
+
+      {hover && <div className="drop-here">여기에 놓으면 스킨을 추가합니다</div>}
+
+      {asking && (
+        <ImportDialog
+          key={asking.inspection.id}
+          inspection={asking.inspection}
+          existing={names}
+          onImport={(choices) => commit(asking.inspection, choices, asking.done)}
+          onCancel={() => {
+            backend.cancel(asking.inspection.id).catch((e) => say(String(e), true));
+            asking.done();
+          }}
+        />
+      )}
+      {open?.action === 'rename' && (
+        <TextDialog title="이름 수정" label="스킨 이름" value={open.skin.name} onClose={close} onSave={(t) => run(() => backend.rename(open.skin.name, t))} />
+      )}
+      {open?.action === 'describe' && (
+        <TextDialog
+          title="설명 수정"
+          label="설명"
+          value={open.skin.description}
+          onClose={close}
+          onSave={(t) => run(() => backend.describe(open.skin.name, t))}
+        />
+      )}
+      {open?.action === 'delete' && (
+        <DeleteDialog
+          name={open.skin.name}
+          onClose={close}
+          onDelete={() => {
+            close();
+            void runOrSay(() => backend.remove(open.skin.name));
+          }}
+        />
+      )}
+      {open?.action === 'overlaps' && <OverlapDialog skin={open.skin} onClose={close} />}
+      {open?.action === 'picture' && (
+        <PictureDialog name={open.skin.name} load={() => backend.picture(open.skin.name)} onChange={() => pickPicture(open.skin)} onClose={close} />
+      )}
+    </>
+  );
+}

@@ -1,0 +1,266 @@
+use modcube_skins::{Choice, Library};
+use std::{
+  fs::{self, File},
+  io::Write,
+  path::{Path, PathBuf},
+  sync::{Arc, Mutex},
+};
+use tempfile::TempDir;
+use zip::{ZipWriter, write::SimpleFileOptions};
+
+struct Box_ {
+  dir: TempDir,
+  lib: Library,
+  trashed: Arc<Mutex<Vec<PathBuf>>>,
+}
+
+fn open(root: &Path, trashed: &Arc<Mutex<Vec<PathBuf>>>) -> Library {
+  let t = trashed.clone();
+  Library::open_with(
+    root,
+    Box::new(move |p| {
+      t.lock().unwrap().push(p.to_path_buf());
+      fs::remove_dir_all(p).unwrap();
+      Ok(())
+    }),
+  )
+  .unwrap()
+}
+
+fn setup() -> Box_ {
+  let dir = tempfile::tempdir().unwrap();
+  let trashed = Arc::default();
+  let lib = open(&dir.path().join("lib"), &trashed);
+  Box_ { lib, dir, trashed }
+}
+
+fn put(root: &Path, rel: &str, body: &str) {
+  let p = root.join(rel);
+  fs::create_dir_all(p.parent().unwrap()).unwrap();
+  fs::write(p, body).unwrap();
+}
+
+fn zip(path: &Path, files: &[(&str, &str)]) {
+  let mut z = ZipWriter::new(File::create(path).unwrap());
+  for (n, body) in files {
+    z.start_file(*n, SimpleFileOptions::default()).unwrap();
+    z.write_all(body.as_bytes()).unwrap();
+  }
+  z.finish().unwrap();
+}
+
+fn pick(index: usize, name: &str) -> Choice {
+  Choice { index, name: name.into(), replace: false }
+}
+
+impl Box_ {
+  /// 파일 하나짜리 스킨을 넣는다
+  fn add(&mut self, name: &str, rel: &str) {
+    let src = self.dir.path().join("src").join(name);
+    put(&src, rel, name);
+    let i = self.lib.inspect(&src).unwrap();
+    self.lib.import(i.id, &[pick(0, name)]).unwrap();
+  }
+  fn names(&self) -> Vec<String> {
+    self.lib.list().unwrap().into_iter().map(|s| s.name).collect()
+  }
+  fn read(&self, rel: &str) -> String {
+    fs::read_to_string(self.dir.path().join("lib/skins").join(rel)).unwrap()
+  }
+  fn left_in(&self, rel: &str) -> usize {
+    fs::read_dir(self.dir.path().join("lib").join(rel)).map(|d| d.count()).unwrap_or(0)
+  }
+}
+
+#[test]
+fn finds_the_game_folder_in_every_layout() {
+  for (at, inner) in [("a", "Foo/Foo.mpq/data/hd/x.json"), ("b", "data/global/x.json"), ("c", "local/x.json"), ("d", "deep/er/HD/x.json")] {
+    let mut b = setup();
+    let z = b.dir.path().join(format!("{at}.zip"));
+    zip(&z, &[(inner, "1"), ("설명서.txt", "x")]);
+    let i = b.lib.inspect(&z).unwrap();
+    assert_eq!((i.candidates.len(), i.candidates[0].name.as_str(), i.candidates[0].files), (1, at, 1), "{inner}");
+    b.lib.import(i.id, &[pick(0, at)]).unwrap();
+    let s = &b.lib.list().unwrap()[0];
+    assert_eq!((s.files, s.enabled), (1, true), "새 스킨은 켜진 채로 들어온다");
+    assert_eq!(b.left_in("importing"), 0, "임시 폴더가 남지 않는다");
+  }
+}
+
+#[test]
+fn offers_each_variant_and_takes_description_from_outside() {
+  let mut b = setup();
+  let z = b.dir.path().join("묶음.zip");
+  zip(&z, &[("readme.txt", "만든이\r\n둘째 줄"), ("큰 글씨/data/hd/a", "1"), ("작은 글씨/data/hd/a", "2"), ("image.PNG", "그림")]);
+  let i = b.lib.inspect(&z).unwrap();
+  let names: Vec<_> = i.candidates.iter().map(|c| c.name.as_str()).collect();
+  assert_eq!(names, ["작은 글씨", "큰 글씨"]);
+  b.lib.import(i.id, &[pick(1, "큰 글씨")]).unwrap();
+  let s = &b.lib.list().unwrap()[0];
+  assert_eq!((s.name.as_str(), s.description.as_str(), s.has_image), ("큰 글씨", "만든이", true));
+  assert_eq!(b.read("큰 글씨/hd/a"), "1");
+}
+
+#[test]
+fn explains_what_it_cannot_import() {
+  let mut b = setup();
+  let at = |n: &str| b.dir.path().join(n);
+  zip(&at("escape.zip"), &[("../../밖.txt", "x")]);
+  zip(&at("loose.zip"), &[("ohm_rune.sprite", "x")]);
+  fs::write(at("broken.zip"), b"PK\x03\x04garbage").unwrap();
+  fs::write(at("a.rar"), b"Rar!\x1a\x07\x00").unwrap();
+  fs::write(at("a.mpq"), b"MPQ\x1a....").unwrap();
+  fs::write(at("a.txt"), b"hello").unwrap();
+  let cases = [("escape.zip", "안전하지 않은"), ("loose.zip", "ohm_rune.sprite"), ("broken.zip", "깨졌을 수"), ("a.rar", "rar"), ("a.mpq", "mpq"), ("a.txt", "zip 파일이나 폴더만")];
+  for (file, why) in cases {
+    let p = b.dir.path().join(file);
+    let e = b.lib.inspect(&p).unwrap_err().to_string();
+    assert!(e.contains(why), "{file}: {e}");
+  }
+  assert!(!b.dir.path().join("밖.txt").exists());
+  assert_eq!((b.names().len(), b.left_in("importing")), (0, 0));
+}
+
+#[test]
+fn reads_cp949_names_and_readme() {
+  let mut b = setup();
+  let z = b.dir.path().join("k.zip");
+  // zip 라이브러리는 UTF-8 이름만 쓰므로, 같은 길이의 자리를 CP949 로 바꾼다
+  zip(&z, &[("AAAA/hd/a", "1"), ("AAAA/readme.txt", "BBBB")]);
+  let (name, _, _) = encoding_rs::EUC_KR.encode("한글");
+  let mut bytes = fs::read(&z).unwrap();
+  for i in 0..bytes.len() - 4 {
+    if &bytes[i..i + 4] == b"AAAA" {
+      bytes[i..i + 4].copy_from_slice(&name);
+    }
+  }
+  fs::write(&z, bytes).unwrap();
+  let i = b.lib.inspect(&z).unwrap();
+  assert_eq!(i.candidates[0].location, "한글");
+
+  let dir = b.dir.path().join("skin");
+  put(&dir, "hd/a", "1");
+  fs::write(dir.join("readme.txt"), encoding_rs::EUC_KR.encode("제작 : 쿠레이어").0).unwrap();
+  assert_eq!(b.lib.inspect(&dir).unwrap().candidates[0].description, "제작 : 쿠레이어");
+}
+
+#[test]
+fn replacing_keeps_place_state_and_missing_extras() {
+  let mut b = setup();
+  for n in ["가", "나", "다"] {
+    b.add(n, "hd/a");
+  }
+  b.lib.set_enabled("나", false).unwrap();
+  b.lib.describe("나", "내가 쓴 설명").unwrap();
+  let src = b.dir.path().join("v2");
+  put(&src, "hd/new", "2");
+  let i = b.lib.inspect(&src).unwrap();
+  assert!(b.lib.import(i.id, &[pick(0, "나")]).unwrap_err().to_string().contains("이미"));
+  b.lib.import(i.id, &[Choice { index: 0, name: "나".into(), replace: true }]).unwrap();
+  assert_eq!(b.names(), ["가", "나", "다"]);
+  let s = &b.lib.list().unwrap()[1];
+  assert_eq!((s.enabled, s.files, s.description.as_str()), (false, 1, "내가 쓴 설명"));
+  assert_eq!(b.read("나/hd/new"), "2");
+  assert_eq!(b.trashed.lock().unwrap().len(), 1, "예전 것은 휴지통으로 간다");
+}
+
+#[test]
+fn one_bad_name_imports_nothing() {
+  let mut b = setup();
+  let src = b.dir.path().join("src");
+  put(&src, "a/hd/x", "1");
+  put(&src, "b/hd/x", "1");
+  let i = b.lib.inspect(&src).unwrap();
+  assert!(b.lib.import(i.id, &[pick(0, "좋음"), pick(1, "나/쁨")]).is_err());
+  assert!(b.lib.import(i.id, &[pick(0, "같음"), pick(1, "같음")]).is_err());
+  assert_eq!(b.left_in("skins"), 0);
+}
+
+#[test]
+fn order_state_and_edits_survive_reopening() {
+  let mut b = setup();
+  for n in ["가", "나", "다"] {
+    b.add(n, "hd/a");
+  }
+  b.lib.move_to("다", 0).unwrap();
+  b.lib.set_enabled("나", false).unwrap();
+  b.lib.rename("나", "라").unwrap();
+  assert!(b.lib.rename("라", "가").is_err());
+  assert!(b.lib.rename("라", "../밖").is_err());
+  b.lib.delete("다").unwrap();
+  let again = open(&b.dir.path().join("lib"), &b.trashed);
+  let got: Vec<_> = again.list().unwrap().into_iter().map(|s| (s.name, s.enabled)).collect();
+  assert_eq!(got, [("가".to_string(), true), ("라".to_string(), false)]);
+}
+
+#[test]
+fn renaming_only_the_case_works() {
+  let mut b = setup();
+  b.add("runes", "hd/a");
+  b.lib.rename("runes", "Runes").unwrap();
+  assert_eq!(b.names(), ["Runes"]);
+}
+
+#[test]
+fn description_keeps_the_rest_of_the_readme() {
+  let mut b = setup();
+  b.add("가", "hd/a");
+  put(&b.dir.path().join("lib/skins/가"), "readme.txt", "옛 설명\r\n사용법\r\n끝");
+  b.lib.describe("가", " 새\n설명 ").unwrap();
+  assert_eq!(b.read("가/readme.txt"), "새 설명\r\n사용법\r\n끝");
+}
+
+#[test]
+fn counts_overlaps_only_between_enabled_skins() {
+  let mut b = setup();
+  b.add("가", "hd/Same.json");
+  b.add("나", "HD/same.json");
+  b.lib.set_enabled("나", false).unwrap();
+  assert!(b.lib.list().unwrap()[0].overlaps.is_empty());
+  b.lib.set_enabled("나", true).unwrap();
+  let l = b.lib.list().unwrap();
+  assert_eq!((l[0].overlaps[0].name.as_str(), l[0].overlaps[0].files), ("나", 1));
+}
+
+#[test]
+fn picture_is_replaced_not_piled_up() {
+  let mut b = setup();
+  b.add("가", "hd/a");
+  let src = b.dir.path().join("예시.png");
+  fs::write(&src, "p").unwrap();
+  b.lib.set_picture("가", &src).unwrap();
+  let jpg = b.dir.path().join("다른.JPG");
+  fs::write(&jpg, "j").unwrap();
+  b.lib.set_picture("가", &jpg).unwrap();
+  assert_eq!(b.lib.picture("가").unwrap(), b"j");
+  assert!(!b.dir.path().join("lib/skins/가/image.png").exists());
+}
+
+#[test]
+fn recovers_from_interruption_and_a_broken_order_file() {
+  let mut b = setup();
+  b.add("가", "hd/a");
+  let root = b.dir.path().join("lib");
+  put(&root, "skins/.new-1-0/hd/x", "쓰다 만 것");
+  fs::rename(root.join("skins/가"), root.join("skins/.old-가")).unwrap();
+  fs::write(root.join("library.json"), "{깨짐").unwrap();
+  let lib = open(&root, &b.trashed);
+  assert_eq!(lib.list().unwrap()[0].name, "가");
+  assert!(!root.join("skins/.new-1-0").exists());
+  assert!(root.join("library.broken.json").exists());
+}
+
+/// 실제 스킨 폴더나 zip 으로 확인: MODCUBE_REAL=<경로> cargo test -p modcube-skins -- --ignored
+#[test]
+#[ignore = "실제 스킨이 필요하다"]
+fn imports_real_skins() {
+  let mut b = setup();
+  let i = b.lib.inspect(Path::new(&std::env::var("MODCUBE_REAL").unwrap())).unwrap();
+  let all: Vec<_> = i.candidates.iter().enumerate().map(|(n, c)| pick(n, &c.name)).collect();
+  b.lib.import(i.id, &all).unwrap();
+  let l = b.lib.list().unwrap();
+  for s in &l {
+    println!("{:3}개 그림:{} {} | {} {:?}", s.files, s.has_image, s.name, s.description, s.overlaps.iter().map(|o| (&o.name, o.files)).collect::<Vec<_>>());
+  }
+  println!("스킨 {} 파일 {}", l.len(), l.iter().map(|s| s.files).sum::<usize>());
+}

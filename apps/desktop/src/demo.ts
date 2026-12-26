@@ -1,0 +1,79 @@
+import type { Backend, Candidate, Skin } from './backend.ts';
+
+/** 브라우저에서 화면만 볼 때 쓰는 가짜 보관함. 개발 서버에서만 불러온다 */
+const skin = (name: string, enabled: boolean, description: string, files: number, hasImage = false): Skin => ({
+  name, enabled, description, files, hasImage, overlaps: [],
+});
+
+let skins: Skin[] = [
+  skin('빛기둥 예시', true, '떨어진 아이템에 빛기둥을 세웁니다', 12, true),
+  skin('문자열 예시', true, '아이템 이름에 색을 넣습니다', 4),
+  skin('아주 긴 이름을 가진 스킨이 표에서 어떻게 보이는지 확인하는 예시 (부적, 보석, 키, 룬)', false, '설명도 아주 길어서 한 줄에 다 들어가지 않는 경우를 확인합니다. 줄임표로 잘리고 마우스를 올리면 전체가 보여야 합니다', 625),
+  skin('번역 예시', true, '', 4),
+  skin('빈 스킨', false, '', 0),
+];
+
+const candidate = (name: string, location: string): Candidate => ({
+  name, location, description: '', files: 3, exists: skins.some((s) => s.name === name),
+});
+
+const at = (name: string) => {
+  const i = skins.findIndex((s) => s.name === name);
+  if (i < 0) throw new Error(`${name} 스킨을 찾을 수 없습니다`);
+  return i;
+};
+const edit = (name: string, change: Partial<Skin>) => {
+  skins = skins.with(at(name), { ...skins[at(name)]!, ...change });
+};
+
+const imports = new Map<number, Candidate[]>();
+let nextId = 1;
+
+export const demoBackend: Backend = {
+  async list() {
+    const on = skins.filter((s) => s.enabled && s.files === 4);
+    return skins.map((s) => ({
+      ...s,
+      overlaps: on.includes(s) ? on.filter((o) => o !== s).map((o) => ({ name: o.name, files: 4 })) : [],
+    }));
+  },
+  enable: async (name, enabled) => edit(name, { enabled }),
+  async move(name, to) {
+    const i = at(name);
+    skins = skins.toSpliced(i, 1).toSpliced(to, 0, skins[i]!);
+  },
+  async rename(name, newName) {
+    if (!newName.trim()) throw '이름을 입력해 주세요';
+    if (name !== newName && skins.some((s) => s.name === newName)) throw `${newName} 스킨이 이미 있습니다`;
+    edit(name, { name: newName });
+  },
+  describe: async (name, description) => edit(name, { description }),
+  picture: async () =>
+    new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#b8802c"/></svg>'], {
+      type: 'image/svg+xml',
+    }),
+  setPicture: async (name) => edit(name, { hasImage: true }),
+  async remove(name) {
+    skins = skins.toSpliced(at(name), 1);
+  },
+  openFolder: async () => {},
+  async inspect(path) {
+    if (path.endsWith('.rar')) throw 'rar·7z 는 불러올 수 없습니다';
+    const candidates = path.includes('여러')
+      ? [candidate('1번 버전', '1번 버전/data'), candidate('2번 버전', '2번 버전/data'), candidate('번역 예시', '번역 예시/data')]
+      : [candidate('번역 예시', 'data')];
+    const id = nextId++;
+    imports.set(id, candidates);
+    return { id, source: path, candidates };
+  },
+  async commit(id, choices) {
+    for (const c of choices) {
+      if (!c.replace) skins = [...skins, skin(c.name, true, '', imports.get(id)![c.index]!.files)];
+    }
+    imports.delete(id);
+    return choices.map((c) => c.name);
+  },
+  cancel: async (id) => void imports.delete(id),
+  pick: async (what) => (what === 'zip' ? ['스킨 하나.zip', '깨진 것.rar'] : what === 'folder' ? ['여러 버전'] : ['그림.png']),
+  onDrop: () => () => {},
+};

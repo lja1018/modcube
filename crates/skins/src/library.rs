@@ -1,0 +1,434 @@
+use crate::{
+  error::{Error, IoContext, Result, err},
+  import::{self, Candidate, Found},
+  name, scan, text,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+  collections::{HashMap, HashSet},
+  fs, io,
+  path::{Path, PathBuf},
+};
+
+/// 쓰다 만 새 스킨. 다음에 켤 때 지운다
+const NEW: &str = ".new-";
+/// 교체 중 잠시 비켜 둔 예전 스킨. 교체가 끊겼으면 다음에 켤 때 되돌린다
+const OLD: &str = ".old-";
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Overlap {
+  pub name: String,
+  pub files: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Skin {
+  pub name: String,
+  pub enabled: bool,
+  pub description: String,
+  pub has_image: bool,
+  pub files: usize,
+  /// 켜진 스킨끼리 같은 파일을 가진 경우
+  pub overlaps: Vec<Overlap>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Inspection {
+  pub id: u32,
+  /// 받은 파일·폴더의 이름
+  pub source: String,
+  pub candidates: Vec<Candidate>,
+}
+
+/// 후보 중 무엇을 어떤 이름으로 넣을지
+#[derive(Debug, Clone, Deserialize)]
+pub struct Choice {
+  pub index: usize,
+  pub name: String,
+  /// 같은 이름이 있으면 바꿔 넣는다. 순서와 켜짐은 그대로 둔다
+  pub replace: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Item {
+  name: String,
+  enabled: bool,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Saved {
+  version: u32,
+  skins: Vec<Item>,
+}
+
+struct Pending {
+  found: Vec<Found>,
+  staging: PathBuf,
+}
+
+type Discard = Box<dyn Fn(&Path) -> Result<()> + Send>;
+
+pub struct Library {
+  root: PathBuf,
+  items: Vec<Item>,
+  pending: HashMap<u32, Pending>,
+  next_id: u32,
+  discard: Discard,
+}
+
+/// 휴지통으로 보낸다
+fn to_trash(path: &Path) -> Result<()> {
+  #[allow(unused_mut)]
+  let mut ctx = trash::TrashContext::default();
+  #[cfg(target_os = "macos")]
+  {
+    use trash::macos::{DeleteMethod, TrashContextExtMacos};
+    // 기본값(Finder)은 자동화 권한을 묻는다
+    ctx.set_delete_method(DeleteMethod::NsFileManager);
+  }
+  ctx.delete(path).map_err(|e| Error(format!("휴지통으로 보내지 못했습니다: {e}")))
+}
+
+fn remove_dir(path: &Path) -> Result<()> {
+  match fs::remove_dir_all(path) {
+    Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e).at("임시 폴더 지우기", path),
+    _ => Ok(()),
+  }
+}
+
+impl Library {
+  pub fn open(root: &Path) -> Result<Self> {
+    Self::open_with(root, Box::new(to_trash))
+  }
+
+  /// 지울 때 할 일을 바꿔 연다 (시험에서 실제 휴지통을 쓰지 않게)
+  pub fn open_with(root: &Path, discard: Discard) -> Result<Self> {
+    let mut lib = Library { root: root.to_path_buf(), items: Vec::new(), pending: HashMap::new(), next_id: 1, discard };
+    fs::create_dir_all(lib.skins()).at("보관함 만들기", &lib.skins())?;
+    lib.recover()?;
+    lib.items = lib.read_saved()?;
+    lib.refresh()?;
+    Ok(lib)
+  }
+
+  fn skins(&self) -> PathBuf {
+    self.root.join("skins")
+  }
+
+  fn staging(&self) -> PathBuf {
+    self.root.join("importing")
+  }
+
+  /// 지난번에 끝내지 못한 작업을 정리한다
+  fn recover(&self) -> Result<()> {
+    remove_dir(&self.staging())?;
+    let dir = self.skins();
+    for e in fs::read_dir(&dir).at("보관함 읽기", &dir)?.flatten() {
+      let file = e.file_name().to_string_lossy().into_owned();
+      if file.starts_with(NEW) {
+        remove_dir(&e.path())?;
+      } else if let Some(name) = file.strip_prefix(OLD) {
+        let home = dir.join(name);
+        if home.exists() {
+          (self.discard)(&e.path())?;
+        } else {
+          fs::rename(e.path(), &home).at("교체하던 스킨 되돌리기", &home)?;
+        }
+      }
+    }
+    Ok(())
+  }
+
+  fn saved_path(&self) -> PathBuf {
+    self.root.join("library.json")
+  }
+
+  fn read_saved(&self) -> Result<Vec<Item>> {
+    let path = self.saved_path();
+    let bytes = match fs::read(&path) {
+      Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+      r => r.at("순서 읽기", &path)?,
+    };
+    match serde_json::from_slice::<Saved>(&bytes) {
+      Ok(s) => Ok(s.skins),
+      Err(_) => {
+        // 깨진 설정은 남겨 두고 스킨 폴더만으로 다시 만든다
+        let bad = self.root.join("library.broken.json");
+        fs::rename(&path, &bad).at("깨진 순서 파일 옮기기", &bad)?;
+        Ok(Vec::new())
+      }
+    }
+  }
+
+  fn save(&self) -> Result<()> {
+    let (path, tmp) = (self.saved_path(), self.root.join("library.json.tmp"));
+    let json = serde_json::to_vec_pretty(&Saved { version: 1, skins: self.items.clone() }).map_err(|e| Error(e.to_string()))?;
+    fs::write(&tmp, json).at("순서 저장", &tmp)?;
+    fs::rename(&tmp, &path).at("순서 저장", &path)
+  }
+
+  /// 바꾼 뒤 저장까지 된 경우에만 남긴다
+  fn update(&mut self, change: impl FnOnce(&mut Vec<Item>)) -> Result<()> {
+    let before = self.items.clone();
+    change(&mut self.items);
+    self.save().inspect_err(|_| self.items = before)
+  }
+
+  /// 폴더에 맞춰 목록을 고친다. 탐색기에서 직접 넣은 스킨은 켜서 맨 아래로, 없어진 스킨은 뺀다
+  pub fn refresh(&mut self) -> Result<()> {
+    let dirs: Vec<String> = scan::entries(&self.skins())?.into_iter().filter(|e| e.is_dir).map(|e| name::nfc(&e.name)).collect();
+    let on_disk: HashSet<String> = dirs.iter().map(|d| name::key(d)).collect();
+    let mut seen = HashSet::new();
+    let mut next: Vec<Item> = Vec::new();
+    for i in &self.items {
+      let k = name::key(&i.name);
+      if on_disk.contains(&k) && seen.insert(k) {
+        next.push(i.clone());
+      }
+    }
+    for d in dirs {
+      if seen.insert(name::key(&d)) {
+        next.push(Item { name: d, enabled: true });
+      }
+    }
+    self.update(|items| *items = next)
+  }
+
+  fn index(&self, skin: &str) -> Result<usize> {
+    let k = name::key(skin);
+    self.items.iter().position(|i| name::key(&i.name) == k).ok_or_else(|| Error(format!("{skin} 스킨을 찾을 수 없습니다. 새로고침을 눌러 주세요")))
+  }
+
+  /// 목록에 있는 스킨의 폴더. 화면에서 받은 이름을 그대로 경로로 쓰지 않는다
+  pub fn folder(&self, skin: &str) -> Result<PathBuf> {
+    let dir = self.skins().join(&self.items[self.index(skin)?].name);
+    if dir.is_dir() { Ok(dir) } else { err(format!("{skin} 폴더가 없어졌습니다. 새로고침을 눌러 주세요")) }
+  }
+
+  pub fn list(&self) -> Result<Vec<Skin>> {
+    let mut out = Vec::new();
+    let mut sets: Vec<HashSet<String>> = Vec::new();
+    for i in &self.items {
+      let dir = self.skins().join(&i.name);
+      let files = scan::game_files(&dir)?;
+      out.push(Skin {
+        name: i.name.clone(),
+        enabled: i.enabled,
+        description: scan::readme_in(&dir).map(|p| scan::first_line(&p)).unwrap_or_default(),
+        has_image: scan::image_in(&dir).is_some(),
+        files: files.len(),
+        overlaps: Vec::new(),
+      });
+      sets.push(files.iter().map(|f| name::key(f)).collect());
+    }
+    for a in 0..out.len() {
+      for b in 0..out.len() {
+        if a != b && out[a].enabled && out[b].enabled {
+          let files = sets[a].intersection(&sets[b]).count();
+          if files > 0 {
+            let name = out[b].name.clone();
+            out[a].overlaps.push(Overlap { name, files });
+          }
+        }
+      }
+    }
+    Ok(out)
+  }
+
+  pub fn set_enabled(&mut self, skin: &str, enabled: bool) -> Result<()> {
+    let i = self.index(skin)?;
+    self.update(|items| items[i].enabled = enabled)
+  }
+
+  /// `to` 는 옮긴 뒤의 자리 (0 이 맨 위)
+  pub fn move_to(&mut self, skin: &str, to: usize) -> Result<()> {
+    let from = self.index(skin)?;
+    let to = to.min(self.items.len() - 1);
+    self.update(|items| {
+      let it = items.remove(from);
+      items.insert(to, it);
+    })
+  }
+
+  pub fn rename(&mut self, skin: &str, new_name: &str) -> Result<()> {
+    let i = self.index(skin)?;
+    let new = name::validate(new_name)?;
+    if new == self.items[i].name {
+      return Ok(());
+    }
+    if self.items.iter().enumerate().any(|(j, o)| j != i && name::key(&o.name) == name::key(&new)) {
+      return err(format!("{new} 스킨이 이미 있습니다"));
+    }
+    let (from, to) = (self.folder(skin)?, self.skins().join(&new));
+    fs::rename(&from, &to).at("이름 바꾸기", &from)?;
+    self.update(|items| items[i].name = new).inspect_err(|_| drop(fs::rename(&to, &from)))
+  }
+
+  /// readme.txt 의 첫 줄만 바꾸고 나머지는 남긴다
+  pub fn describe(&mut self, skin: &str, description: &str) -> Result<()> {
+    let dir = self.folder(skin)?;
+    let line = description.split_whitespace().collect::<Vec<_>>().join(" ");
+    let path = scan::readme_in(&dir).unwrap_or_else(|| dir.join("readme.txt"));
+    let old = match fs::read(&path) {
+      Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+      r => text::decode(&r.at("설명 읽기", &path)?),
+    };
+    let rest = old.find('\n').map(|i| if old[..i].ends_with('\r') { &old[i - 1..] } else { &old[i..] }).unwrap_or("");
+    let tmp = dir.join(".readme.tmp");
+    fs::write(&tmp, format!("{line}{rest}")).at("설명 저장", &path)?;
+    fs::rename(&tmp, &path).at("설명 저장", &path)
+  }
+
+  pub fn picture(&self, skin: &str) -> Result<Vec<u8>> {
+    let Some(path) = scan::image_in(&self.folder(skin)?) else { return err("예시 그림이 없습니다") };
+    fs::read(&path).at("그림 읽기", &path)
+  }
+
+  pub fn set_picture(&mut self, skin: &str, source: &Path) -> Result<()> {
+    let dir = self.folder(skin)?;
+    if !scan::is_image(source) {
+      return err("png, jpg, gif, webp, bmp 그림만 넣을 수 있습니다");
+    }
+    let ext = source.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    // 먼저 읽어 둔다. 고른 그림이 지금 예시 그림일 수도 있다
+    let bytes = fs::read(source).at("그림 읽기", source)?;
+    let (tmp, new) = (dir.join(".image.tmp"), dir.join(format!("image.{ext}")));
+    fs::write(&tmp, bytes).at("그림 저장", &new)?;
+    while let Some(old) = scan::image_in(&dir) {
+      fs::remove_file(&old).at("예전 그림 지우기", &old)?;
+    }
+    fs::rename(&tmp, &new).at("그림 저장", &new)
+  }
+
+  pub fn delete(&mut self, skin: &str) -> Result<()> {
+    let i = self.index(skin)?;
+    (self.discard)(&self.folder(skin)?)?;
+    self.update(|items| drop(items.remove(i)))
+  }
+
+  /// 받은 것 안에서 스킨을 찾는다. 넣거나(`import`) 그만둘(`cancel`) 때까지 후보를 기억한다
+  pub fn inspect(&mut self, path: &Path) -> Result<Inspection> {
+    let real = path.canonicalize().at("파일 열기", path)?;
+    let home = self.root.canonicalize().at("보관함 읽기", &self.root)?;
+    if real.starts_with(&home) || home.starts_with(&real) {
+      return err("모드큐브가 스킨을 보관하는 폴더는 넣을 수 없습니다");
+    }
+    let id = self.next_id;
+    self.next_id += 1;
+    let staging = self.staging().join(id.to_string());
+    fs::create_dir_all(&staging).at("임시 폴더 만들기", &staging)?;
+    let mut found = match import::open(path, &staging) {
+      Ok(s) => s,
+      Err(e) => {
+        remove_dir(&staging)?;
+        return Err(e);
+      }
+    };
+    for f in &mut found {
+      f.candidate.exists = self.index(&f.candidate.name).is_ok();
+    }
+    let out = Inspection {
+      id,
+      source: name::nfc(&path.file_name().unwrap_or_default().to_string_lossy()),
+      candidates: found.iter().map(|f| f.candidate.clone()).collect(),
+    };
+    self.pending.insert(id, Pending { found, staging });
+    Ok(out)
+  }
+
+  pub fn cancel(&mut self, id: u32) -> Result<()> {
+    match self.pending.remove(&id) {
+      Some(p) => remove_dir(&p.staging),
+      None => Ok(()),
+    }
+  }
+
+  /// 고른 후보를 보관함에 넣고 들어간 이름을 돌려준다. 이름이 잘못됐으면 하나도 넣지 않는다
+  pub fn import(&mut self, id: u32, choices: &[Choice]) -> Result<Vec<String>> {
+    let Some(p) = self.pending.get(&id) else { return err("이미 추가했거나 취소한 스킨입니다. 다시 넣어 주세요") };
+    let mut plan = Vec::new();
+    let mut used = HashSet::new();
+    for c in choices {
+      let Some(f) = p.found.get(c.index) else { return err("고른 스킨을 찾을 수 없습니다. 다시 넣어 주세요") };
+      let new = name::validate(&c.name)?;
+      if !used.insert(name::key(&new)) {
+        return err(format!("{new} 이름이 겹칩니다. 서로 다른 이름을 써 주세요"));
+      }
+      let old = self.index(&new).ok();
+      if old.is_some() && !c.replace {
+        return err(format!("{new} 스킨이 이미 있습니다. 다른 이름을 쓰거나 기존 스킨을 바꾸도록 체크해 주세요"));
+      }
+      plan.push((f, new, old));
+    }
+    if plan.is_empty() {
+      return err("추가할 스킨을 골라 주세요");
+    }
+
+    // 전부 복사해 둔 다음에야 보관함을 바꾼다
+    let mut ready = Vec::new();
+    for (n, (f, _, old)) in plan.iter().enumerate() {
+      let tmp = self.skins().join(format!("{NEW}{id}-{n}"));
+      let keep = old.map(|i| self.skins().join(&self.items[i].name));
+      if let Err(e) = copy_skin(f, keep.as_deref(), &tmp) {
+        for t in ready.iter().chain([&tmp]) {
+          remove_dir(t)?;
+        }
+        return Err(e);
+      }
+      ready.push(tmp);
+    }
+
+    let plan: Vec<_> = plan.into_iter().map(|(_, new, old)| (new, old)).collect();
+    let mut done = Vec::new();
+    for ((new, old), tmp) in plan.into_iter().zip(ready) {
+      match old {
+        Some(i) => {
+          let name = self.items[i].name.clone();
+          let (home, aside) = (self.skins().join(&name), self.skins().join(format!("{OLD}{name}")));
+          fs::rename(&home, &aside).at("예전 스킨 옮기기", &home)?;
+          if let Err(e) = fs::rename(&tmp, &home).at("스킨 넣기", &home) {
+            fs::rename(&aside, &home).at("예전 스킨 되돌리기", &home)?;
+            return Err(e);
+          }
+          (self.discard)(&aside)?;
+          done.push(name);
+        }
+        None => {
+          let home = self.skins().join(&new);
+          fs::rename(&tmp, &home).at("스킨 넣기", &home)?;
+          let item = Item { name: new.clone(), enabled: true };
+          self.update(|items| items.push(item))?;
+          done.push(new);
+        }
+      }
+    }
+    self.cancel(id)?;
+    Ok(done)
+  }
+}
+
+/// 게임 폴더와 설명·예시 그림만 복사한다. 새 것에 설명이나 그림이 없으면 교체되는 스킨의 것을 물려받는다
+fn copy_skin(f: &Found, replaced: Option<&Path>, dest: &Path) -> Result<()> {
+  fs::create_dir_all(dest).at("폴더 만들기", dest)?;
+  for d in scan::game_dirs(&f.root)? {
+    let base = dest.join(d.name.to_lowercase());
+    for rel in scan::files_under(&d.path)? {
+      let (from, to) = (d.path.join(&rel), base.join(&rel));
+      if let Some(p) = to.parent() {
+        fs::create_dir_all(p).at("폴더 만들기", p)?;
+      }
+      fs::copy(&from, &to).at("스킨 복사", &from)?;
+    }
+  }
+  let extra = |mine: &Option<PathBuf>, find: fn(&Path) -> Option<PathBuf>| mine.clone().or_else(|| replaced.and_then(find));
+  if let Some(p) = extra(&f.readme, scan::readme_in) {
+    fs::copy(&p, dest.join("readme.txt")).at("설명 복사", &p)?;
+  }
+  if let Some(p) = extra(&f.image, scan::image_in) {
+    let ext = p.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    fs::copy(&p, dest.join(format!("image.{ext}"))).at("예시 그림 복사", &p)?;
+  }
+  Ok(())
+}
