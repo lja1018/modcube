@@ -21,7 +21,7 @@ use std::{
 pub(crate) type Key = [u8; 9];
 
 /// `data.NNN` 안에서 내용 앞에 붙는 머리
-const HEADER: u32 = 30;
+const HEADER: usize = 30;
 /// 모드가 바꿀 수 있는 파일이 들어 있는 곳
 const DATA: &str = "data:data/";
 
@@ -175,18 +175,34 @@ impl Storage {
 
   /// 압축된 그대로의 내용. 아직 확인하지 않은 것이다
   pub(crate) fn blob(&self, key: &Key) -> Result<Vec<u8>> {
-    let Some((dir, place)) = self.dirs.iter().enumerate().find_map(|(i, d)| Some((i, *d.index.get(key)?))) else {
-      return err(format!("이 PC 에 아직 받아지지 않은 게임 파일입니다 ({})", hex(key)));
-    };
+    let mut why = None;
+    for (i, d) in self.dirs.iter().enumerate() {
+      let Some(place) = d.index.get(key) else { continue };
+      match self.blob_at(i, place) {
+        Ok(b) => return Ok(b),
+        Err(e) => why = why.or(Some(e)),
+      }
+    }
+    why.map_or_else(|| err(format!("이 PC 에 아직 받아지지 않은 게임 파일입니다 ({})", hex(key))), Err)
+  }
+
+  fn blob_at(&self, dir: usize, place: &Place) -> Result<Vec<u8>> {
     let path = self.dirs[dir].path.join(format!("data.{:03}", place.archive));
     let file = self.archive(dir, place.archive, &path)?;
     let len = file.metadata().at("게임 파일 읽기", &path)?.len();
-    let size = place.size.checked_sub(HEADER).ok_or_else(|| broken("idx 항목의 크기"))?;
+    let spot = || format!("{}, 위치 {}, 크기 {}, 파일 {len}", path.display(), place.offset, place.size);
     if place.offset + u64::from(place.size) > len {
-      return Err(broken("data 파일이 idx 에 적힌 것보다 짧음"));
+      return Err(broken(&format!("data 파일이 idx 에 적힌 것보다 짧음: {}", spot())));
     }
-    let mut out = vec![0; size as usize];
-    read_exact_at(&file, &mut out, place.offset + u64::from(HEADER)).at("게임 파일 읽기", &path)?;
+    let mut out = vec![0; place.size as usize];
+    read_exact_at(&file, &mut out, place.offset).at("게임 파일 읽기", &path)?;
+    // 머리 없이 바로 내용이 시작하는 것도 있다
+    if !out.starts_with(b"BLTE") {
+      if !out.get(HEADER..).is_some_and(|b| b.starts_with(b"BLTE")) {
+        return Err(broken(&format!("BLTE 표시가 없음: {}", spot())));
+      }
+      out.drain(..HEADER);
+    }
     Ok(out)
   }
 

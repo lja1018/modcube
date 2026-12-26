@@ -24,7 +24,9 @@ fn entry(b: &[u8], bits: u32) -> (Key, Place) {
   let mut key = Key::default();
   key.copy_from_slice(&b[..9]);
   let at = be(&b[9..14]);
-  (key, Place { archive: (at >> bits) as u32, offset: at & ((1 << bits) - 1), size: be(&b[14..18]) as u32 })
+  // 위치는 큰 자리부터, 크기는 작은 자리부터 적혀 있다
+  let size = u32::from_le_bytes([b[14], b[15], b[16], b[17]]);
+  (key, Place { archive: (at >> bits) as u32, offset: at & ((1 << bits) - 1), size })
 }
 
 pub(crate) fn parse(b: &[u8], out: &mut HashMap<Key, Place>) -> Result<()> {

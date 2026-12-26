@@ -81,7 +81,7 @@ impl Maker {
     let mut e = [0; 18];
     e[..9].copy_from_slice(&key[..9]);
     e[10..14].copy_from_slice(&(self.data.len() as u32).to_be_bytes());
-    e[14..].copy_from_slice(&(blob.len() as u32 + 30).to_be_bytes());
+    e[14..].copy_from_slice(&(blob.len() as u32 + 30).to_le_bytes());
     self.entries.push(e);
     self.data.extend([0; 30]);
     self.data.extend(blob);
