@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Backend, Choice, Inspection, Skin } from './backend.ts';
+import type { Backend, Choice, Inspection, ModStatus, Skin } from './backend.ts';
+import { BuildPanel } from './BuildPanel.tsx';
 import { DeleteDialog, OverlapDialog, PictureDialog, TextDialog } from './dialogs.tsx';
 import { ImportDialog } from './ImportDialog.tsx';
 import { moved } from './order.ts';
@@ -19,6 +20,7 @@ interface Asking {
 
 export function App({ backend }: { backend: Backend }) {
   const [skins, setSkins] = useState<Skin[] | null>(null);
+  const [status, setStatus] = useState<ModStatus | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [checking, setChecking] = useState('');
   const [asking, setAsking] = useState<Asking | null>(null);
@@ -47,6 +49,8 @@ export function App({ backend }: { backend: Backend }) {
             try {
               const list = await backend.list();
               if (waiting.current === 0) setSkins(list);
+              const now = await backend.modStatus();
+              if (waiting.current === 0) setStatus(now);
             } catch (e) {
               setSkins((old) => old ?? []);
               say(String(e), true);
@@ -173,6 +177,7 @@ export function App({ backend }: { backend: Backend }) {
       )}
       {skins && skins.length > 0 && <p className="guide">겹치는 부분은 아래쪽의 스킨으로 덮어씌워집니다. 스킨을 위아래로 끌어서 순서를 바꿀 수 있습니다.</p>}
       {skins && skins.length > 0 && <SkinTable skins={skins} onEnable={enable} onMove={move} onAction={act} />}
+      {skins && skins.length > 0 && status && <BuildPanel backend={backend} status={status} on={skins.filter((s) => s.enabled).length} run={run} say={say} />}
 
       {hover && <div className="drop-here">여기에 놓으면 스킨을 추가합니다</div>}
 

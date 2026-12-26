@@ -33,6 +33,14 @@ pub struct Skin {
   pub overlaps: Vec<Overlap>,
 }
 
+/// 모드에 들어갈 스킨 하나
+pub struct Source {
+  pub name: String,
+  pub dir: PathBuf,
+  /// `dir` 아래의 게임 파일. `/` 로 이은 상대 경로
+  pub files: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Inspection {
@@ -235,6 +243,16 @@ impl Library {
       }
     }
     Ok(out)
+  }
+
+  /// 켜진 스킨을 목록 순서대로
+  pub fn sources(&self) -> Result<Vec<Source>> {
+    let on = self.items.iter().filter(|i| i.enabled);
+    on.map(|i| {
+      let dir = self.skins().join(&i.name);
+      Ok(Source { name: i.name.clone(), files: scan::game_files(&dir)?, dir })
+    })
+    .collect()
   }
 
   pub fn set_enabled(&mut self, skin: &str, enabled: bool) -> Result<()> {

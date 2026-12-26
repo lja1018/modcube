@@ -11,6 +11,7 @@ mod name;
 mod scan;
 mod text;
 
-pub use error::{Error, Result};
+pub use error::{Error, IoContext, Result, err};
 pub use import::Candidate;
-pub use library::{Choice, Inspection, Library, Overlap, Skin};
+pub use library::{Choice, Inspection, Library, Overlap, Skin, Source};
+pub use name::key;

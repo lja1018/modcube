@@ -14,12 +14,12 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-pub(crate) fn err<T>(message: impl Into<String>) -> Result<T> {
+pub fn err<T>(message: impl Into<String>) -> Result<T> {
   Err(Error(message.into()))
 }
 
 /// 파일 작업이 실패했을 때 무엇을 하다 실패했는지 붙인다
-pub(crate) trait IoContext<T> {
+pub trait IoContext<T> {
   fn at(self, doing: &str, path: &Path) -> Result<T>;
 }
 

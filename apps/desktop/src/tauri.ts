@@ -1,5 +1,6 @@
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { open } from '@tauri-apps/plugin-dialog';
 import type { Backend } from './backend.ts';
 
@@ -22,10 +23,19 @@ export const tauriBackend: Backend = {
   commit: (id, choices) => invoke('commit_import', { id, choices }),
   cancel: (id) => invoke('cancel_import', { id }),
 
+  modStatus: () => invoke('mod_status'),
+  chooseGame: (path) => invoke('choose_game', { path }),
+  nameMod: (name) => invoke('name_mod', { name }),
+  build: (replaceForeign, onProgress) =>
+    invoke('build_mod', { replaceForeign, progress: new Channel<[number, number]>(([done, total]) => onProgress(done, total)) }),
+  cancelBuild: () => invoke('cancel_build'),
+  restoreMod: () => invoke('restore_mod'),
+  copy: (text) => writeText(text),
+
   async pick(what) {
     const got =
-      what === 'folder'
-        ? await open({ directory: true, multiple: true })
+      what === 'folder' || what === 'game'
+        ? await open({ directory: true, multiple: what === 'folder' })
         : await open({ multiple: what === 'zip', filters: FILTERS[what] });
     return got === null ? [] : [got].flat();
   },

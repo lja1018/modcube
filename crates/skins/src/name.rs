@@ -8,7 +8,7 @@ pub(crate) fn nfc(s: &str) -> String {
 }
 
 /// 같은 이름인지 비교할 때 쓰는 값. Windows 폴더처럼 대소문자를 구분하지 않는다
-pub(crate) fn key(s: &str) -> String {
+pub fn key(s: &str) -> String {
   nfc(s).to_lowercase()
 }
 
