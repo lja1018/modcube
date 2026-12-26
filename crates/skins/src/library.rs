@@ -1,6 +1,7 @@
 use crate::{
   error::{Error, IoContext, Result, err},
   import::{self, Candidate, Found},
+  mpq::Skipped,
   name, scan, text,
 };
 use serde::{Deserialize, Serialize};
@@ -48,6 +49,8 @@ pub struct Inspection {
   /// 받은 파일·폴더의 이름
   pub source: String,
   pub candidates: Vec<Candidate>,
+  /// mpq 에서 꺼내지 못해 빠지는 파일
+  pub skipped: Vec<Skipped>,
 }
 
 /// 후보 중 무엇을 어떤 이름으로 넣을지
@@ -327,7 +330,8 @@ impl Library {
   }
 
   /// 받은 것 안에서 스킨을 찾는다. 넣거나(`import`) 그만둘(`cancel`) 때까지 후보를 기억한다
-  pub fn inspect(&mut self, path: &Path) -> Result<Inspection> {
+  /// `known` 은 게임 파일 이름들. mpq 에 이름이 적혀 있지 않을 때만 부른다
+  pub fn inspect(&mut self, path: &Path, known: &dyn Fn() -> Vec<String>) -> Result<Inspection> {
     let real = path.canonicalize().at("파일 열기", path)?;
     let home = self.root.canonicalize().at("보관함 읽기", &self.root)?;
     if real.starts_with(&home) || home.starts_with(&real) {
@@ -337,7 +341,7 @@ impl Library {
     self.next_id += 1;
     let staging = self.staging().join(id.to_string());
     fs::create_dir_all(&staging).at("임시 폴더 만들기", &staging)?;
-    let mut found = match import::open(path, &staging) {
+    let (mut found, skipped) = match import::open(path, &staging, known) {
       Ok(s) => s,
       Err(e) => {
         remove_dir(&staging)?;
@@ -351,6 +355,7 @@ impl Library {
       id,
       source: name::nfc(&path.file_name().unwrap_or_default().to_string_lossy()),
       candidates: found.iter().map(|f| f.candidate.clone()).collect(),
+      skipped,
     };
     self.pending.insert(id, Pending { found, staging });
     Ok(out)

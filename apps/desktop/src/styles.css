@@ -81,6 +81,9 @@ input.name[aria-invalid='true'] { border-color: var(--err); }
 .candidates li.off > div { opacity: .6; }
 .candidates small { overflow-wrap: anywhere; }
 .replace { font-size: 13px; }
+.skipped { margin-bottom: 12px; font-size: 13px; }
+.skipped summary { cursor: pointer; }
+.skipped ul { margin: 6px 0 0; padding-left: 20px; max-height: 24vh; overflow: auto; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .overlaps li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); }
 .overlaps .muted { white-space: nowrap; }
 

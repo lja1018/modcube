@@ -7,6 +7,7 @@ const inspection = (names: string[]): Inspection => ({
   id: 1,
   source: 'a.zip',
   candidates: names.map((name) => ({ name, location: '', description: '', files: 1, exists: false })),
+  skipped: [],
 });
 
 test('여러 버전이 들었을 때만 고르지 않은 채로 시작한다', () => {

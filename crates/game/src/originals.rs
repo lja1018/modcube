@@ -70,6 +70,14 @@ impl Originals {
     prepare(&storage, &self.path(storage.version())?).map(drop)
   }
 
+  /// 게임의 모든 파일 이름. 지금 버전이 없으면 보관한 것 중 가장 새 버전의 것
+  pub fn names(&self, game: Option<&Game>) -> Vec<String> {
+    let kept = self.kept().unwrap_or_default();
+    let versions = game.and_then(|g| g.version.clone()).into_iter().chain(kept.into_iter().map(|k| k.version));
+    let pack = versions.filter_map(|v| Pack::open(&self.path(&v).ok()?).ok()).next();
+    pack.map(|p| p.files().map(str::to_string).collect()).unwrap_or_default()
+  }
+
   pub fn report(&self, game: Option<&Game>) -> Result<Report> {
     let current = game.and_then(|g| g.version.clone());
     let missing = current.as_ref().and_then(|v| Pack::open(&self.path(v).ok()?).ok()).map_or(0, |p| p.missing());
