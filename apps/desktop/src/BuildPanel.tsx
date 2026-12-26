@@ -1,0 +1,205 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Backend, Built, ModStatus } from './backend.ts';
+import { Dialog } from './Dialog.tsx';
+
+const STATE: Record<ModStatus['state'], string> = {
+  none: '아직 만든 모드가 없습니다',
+  current: '지금 고른 스킨이 모드에 모두 들어 있습니다',
+  stale: '바꾼 내용이 아직 모드에 들어가지 않았습니다',
+  foreign: '같은 이름의 다른 모드가 이미 있습니다',
+};
+
+export function BuildPanel({ backend, status, on, run, say }: {
+  backend: Backend;
+  status: ModStatus;
+  /** 켜진 스킨 수 */
+  on: number;
+  /** 차례를 지켜 실행하고 목록과 상태를 다시 받는다 */
+  run: (work?: () => Promise<unknown>) => Promise<void>;
+  say: (text: string, bad?: boolean) => void;
+}) {
+  const { game, state, risky } = status;
+  const [name, setName] = useState(status.name);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [built, setBuilt] = useState<Built | null>(null);
+  const option = `-mod ${status.name} -txt`;
+  const busy = progress !== null;
+  const cancelled = useRef(false);
+
+  useEffect(() => setName(status.name), [status.name]);
+
+  const attempt = (work: () => Promise<unknown>) => run(work).catch((e) => say(String(e), true));
+
+  // 이름을 고치다가 바로 만들기를 누르면, 이름이 저장된 뒤에 만든다. 저장하지 못했으면 만들지 않는다
+  const naming = useRef<Promise<boolean>>(Promise.resolve(true));
+  const saveName = async (): Promise<boolean> => {
+    try {
+      if (name.trim() !== status.name) await run(() => backend.nameMod(name));
+      else setName(status.name);
+      return true;
+    } catch (e) {
+      setName(status.name);
+      say(String(e), true);
+      return false;
+    }
+  };
+
+  const chooseGame = async () => {
+    try {
+      const [path] = await backend.pick('game');
+      if (path !== undefined) await run(() => backend.chooseGame(path));
+    } catch (e) {
+      say(String(e), true);
+    }
+  };
+
+  const build = async () => {
+    setAsking(false);
+    if (!(await naming.current)) {
+      naming.current = Promise.resolve(true);
+      return;
+    }
+    setProgress({ done: 0, total: 0 });
+    cancelled.current = false;
+    const work = run(async () => {
+      const result = await backend.build(state === 'foreign', (done, total) => setProgress({ done, total }));
+      const seconds = (result.millis / 1000).toFixed(1);
+      const overlap = result.overlapped > 0 ? ` 겹친 파일 ${result.overlapped}개는 아래쪽 스킨의 것을 넣었습니다.` : '';
+      say(`스킨 ${result.skins}개로 모드를 만들었습니다 (${seconds}초).${overlap}`);
+      if (result.newName || result.keptAs) setBuilt(result);
+    });
+    // 직접 취소한 것은 오류가 아니다
+    await work.catch((e) => say(String(e), !cancelled.current));
+    setProgress(null);
+  };
+
+  const copyOption = () => backend.copy(option).then(() => say('실행 옵션을 복사했습니다'), (e) => say(String(e), true));
+
+  return (
+    <section className="build" aria-label="모드 만들기">
+      <div className="line">
+        <span className="label">게임 폴더</span>
+        {game ? (
+          <span className="path" title={game.path}>
+            {game.path}
+            {game.version && <span className="muted"> · 게임 버전 {game.version}</span>}
+          </span>
+        ) : (
+          <span className="warn">디아블로 2 레저렉션이 설치된 폴더를 골라 주세요</span>
+        )}
+        <button type="button" className="push" disabled={busy} onClick={() => void chooseGame()}>
+          {game ? '다른 폴더 고르기' : '폴더 고르기'}
+        </button>
+      </div>
+      <div className="line">
+        <label className="label" htmlFor="mod-name">
+          모드 이름
+        </label>
+        <input
+          id="mod-name"
+          className="name"
+          value={name}
+          disabled={busy}
+          spellCheck={false}
+          onChange={(e) => setName(e.target.value)}
+          onFocus={() => (naming.current = Promise.resolve(true))}
+          onBlur={() => (naming.current = saveName())}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+        <span className="muted">실행 옵션</span>
+        <code>{option}</code>
+        <button type="button" onClick={() => void copyOption()}>
+          복사
+        </button>
+      </div>
+      <div className="line">
+        {progress ? (
+          <>
+            <progress aria-label="모드 만들기 진행" max={progress.total || 1} value={progress.done} />
+            <span className="muted">{progress.total > 0 ? `파일 ${progress.total}개 중 ${progress.done}개` : '준비하는 중입니다…'}</span>
+            <button type="button" onClick={() => {
+                cancelled.current = true;
+                backend.cancelBuild().catch((e) => say(String(e), true));
+              }}>
+              취소
+            </button>
+          </>
+        ) : (
+          <>
+            <span className={state === 'stale' || state === 'foreign' ? 'warn' : 'muted'}>{game && STATE[state]}</span>
+            {status.canRestore && (
+              <button type="button" className="push" onClick={() => void attempt(() => backend.restoreMod().then(() => say('이전 모드로 되돌렸습니다')))}>
+                이전 모드로 되돌리기
+              </button>
+            )}
+            <button
+              type="button"
+              className={status.canRestore ? 'primary' : 'primary push'}
+              disabled={!game || on === 0}
+              onClick={() => (risky.length > 0 || state === 'foreign' ? setAsking(true) : void build())}
+            >
+              모드 만들기
+            </button>
+          </>
+        )}
+      </div>
+
+      {asking && (
+        <Dialog title="모드를 만들기 전에 확인해 주세요" onClose={() => setAsking(false)}>
+          {state === 'foreign' && (
+            <p>
+              <b>{status.name}</b> 이라는 다른 모드가 이미 있습니다. 계속하면 그 모드는 지우지 않고 다른 이름의 폴더로 옮겨 둡니다.
+            </p>
+          )}
+          {risky.length > 0 && (
+            <p>
+              <b>{risky.join(', ')}</b> 스킨은 아이템이나 스킬 같은 게임 수치를 바꿉니다. 쓰던 캐릭터에 영향이 갈 수 있으니 세이브 폴더를 먼저 복사해
+              두세요.
+            </p>
+          )}
+          <div className="actions">
+            <button type="button" autoFocus onClick={() => setAsking(false)}>
+              취소
+            </button>
+            <button type="button" className="primary" onClick={() => void build()}>
+              계속 만들기
+            </button>
+          </div>
+        </Dialog>
+      )}
+
+      {built && (
+        <Dialog title="모드를 만들었습니다" onClose={() => setBuilt(null)}>
+          {built.keptAs && (
+            <p>
+              원래 있던 모드는 게임 폴더의 <b>mods\{built.keptAs}</b> 로 옮겨 두었습니다.
+            </p>
+          )}
+          {built.newName && (
+            <>
+              <p>게임에서 이 모드를 쓰려면 배틀넷 앱에 실행 옵션을 한 번 넣어야 합니다.</p>
+              <ol>
+                <li>
+                  <code>{option}</code>{' '}
+                  <button type="button" onClick={() => void copyOption()}>
+                    복사
+                  </button>
+                </li>
+                <li>배틀넷 앱에서 디아블로 II: 레저렉션을 고릅니다</li>
+                <li>플레이 버튼 옆의 톱니바퀴를 누르고 게임 설정을 엽니다</li>
+                <li>추가 명령줄 인수를 체크하고 복사한 것을 붙여 넣습니다</li>
+              </ol>
+              <p className="muted">모드 이름을 바꾸지 않으면 다음부터는 다시 넣지 않아도 됩니다.</p>
+            </>
+          )}
+          <div className="actions">
+            <button type="button" className="primary" autoFocus onClick={() => setBuilt(null)}>
+              확인
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </section>
+  );
+}

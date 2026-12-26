@@ -13,8 +13,16 @@ export interface Backend {
   inspect(path: string): Promise<Inspection>;
   commit(id: number, choices: Choice[]): Promise<string[]>;
   cancel(id: number): Promise<void>;
+  modStatus(): Promise<ModStatus>;
+  chooseGame(path: string): Promise<void>;
+  nameMod(name: string): Promise<void>;
+  /** `replaceForeign` 은 다른 곳에서 만든 같은 이름의 모드를 옮겨 두고 만들지 */
+  build(replaceForeign: boolean, onProgress: (done: number, total: number) => void): Promise<Built>;
+  cancelBuild(): Promise<void>;
+  restoreMod(): Promise<void>;
+  copy(text: string): Promise<void>;
   /** 고르지 않고 닫으면 빈 목록 */
-  pick(what: 'zip' | 'folder' | 'picture'): Promise<string[]>;
+  pick(what: 'zip' | 'folder' | 'picture' | 'game'): Promise<string[]>;
   /** 창에 끌어다 놓은 파일. 돌려준 함수를 부르면 그만 듣는다 */
   onDrop(on: { hover(over: boolean): void; drop(paths: string[]): void }): () => void;
 }
@@ -40,6 +48,27 @@ export interface Inspection {
   id: number;
   source: string;
   candidates: Candidate[];
+}
+
+export interface ModStatus {
+  game: { path: string; version: string | null } | null;
+  name: string;
+  /** 없음 / 지금 스킨 그대로 / 만든 뒤 스킨이 바뀜 / 다른 곳에서 만든 모드 */
+  state: 'none' | 'current' | 'stale' | 'foreign';
+  canRestore: boolean;
+  /** 캐릭터에 영향을 줄 수 있는 켜진 스킨 */
+  risky: string[];
+}
+
+export interface Built {
+  skins: number;
+  files: number;
+  overlapped: number;
+  millis: number;
+  /** 실행 옵션을 새로 넣어야 한다 */
+  newName: boolean;
+  /** 다른 곳에서 만든 모드를 옮겨 둔 폴더 이름 */
+  keptAs: string | null;
 }
 
 export interface Choice {

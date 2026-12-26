@@ -13,8 +13,10 @@ name = "modcube_lib"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+modcube-build = { path = "../../../crates/build" }
 modcube-skins = { path = "../../../crates/skins" }
 tauri = { version = "2.13", features = [] }
+tauri-plugin-clipboard-manager = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2" # 두 창이 같은 보관함을 고치지 않게

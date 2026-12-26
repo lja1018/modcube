@@ -1,4 +1,4 @@
-import type { Backend, Candidate, Skin } from './backend.ts';
+import type { Backend, Candidate, ModStatus, Skin } from './backend.ts';
 
 /** 브라우저에서 화면만 볼 때 쓰는 가짜 보관함. 개발 서버에서만 불러온다 */
 const skin = (name: string, enabled: boolean, description: string, files: number, hasImage = false): Skin => ({
@@ -25,6 +25,11 @@ const at = (name: string) => {
 const edit = (name: string, change: Partial<Skin>) => {
   skins = skins.with(at(name), { ...skins[at(name)]!, ...change });
 };
+
+let mod: Pick<ModStatus, 'game' | 'name' | 'canRestore'> = { game: null, name: 'modcube', canRestore: false };
+let built = '';
+let cancelled = false;
+const chosen = () => mod.name + JSON.stringify(skins.filter((s) => s.enabled).map((s) => s.name));
 
 const imports = new Map<number, Candidate[]>();
 let nextId = 1;
@@ -74,6 +79,31 @@ export const demoBackend: Backend = {
     return choices.map((c) => c.name);
   },
   cancel: async (id) => void imports.delete(id),
-  pick: async (what) => (what === 'zip' ? ['스킨 하나.zip', '깨진 것.rar'] : what === 'folder' ? ['여러 버전'] : ['그림.png']),
+  modStatus: async () => ({ ...mod, state: !mod.game || !built ? 'none' : built === chosen() ? 'current' : 'stale', risky: [] }),
+  async chooseGame(path) {
+    mod = { ...mod, game: { path, version: '3.4.95032' } };
+  },
+  async nameMod(name) {
+    if (!/^[a-z0-9][\w-]*$/i.test(name)) throw '모드 이름에는 영문, 숫자, -, _ 만 쓸 수 있습니다';
+    mod = { ...mod, name };
+  },
+  async build(_, onProgress) {
+    cancelled = false;
+    for (let done = 0; done <= 551; done += 19) {
+      onProgress(done, 551);
+      await new Promise((r) => setTimeout(r, 60));
+      if (cancelled) throw '모드 만들기를 취소했습니다. 쓰던 모드는 그대로입니다';
+    }
+    mod = { ...mod, canRestore: built !== '' };
+    const newName = built === '';
+    built = chosen();
+    return { skins: 3, files: 551, overlapped: 74, millis: 640, newName, keptAs: null };
+  },
+  async cancelBuild() {
+    cancelled = true;
+  },
+  copy: (text) => navigator.clipboard.writeText(text),
+  restoreMod: async () => void (built = '이전'),
+  pick: async (what) => (what === 'game' ? ['C:\\Program Files (x86)\\Diablo II Resurrected'] : what === 'zip' ? ['스킨 하나.zip', '깨진 것.rar'] : what === 'folder' ? ['여러 버전'] : ['그림.png']),
   onDrop: () => () => {},
 };

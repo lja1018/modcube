@@ -1,15 +1,23 @@
-//! 모드큐브 데스크톱 셸. 파일을 다루는 일은 `modcube-skins` 가 하고, 여기서는 화면과 이어 주기만 한다.
+//! 모드큐브 데스크톱 셸. 파일을 다루는 일은 `modcube-skins` 와 `modcube-build` 가 하고, 여기서는 화면과 이어 주기만 한다.
 
+use modcube_build::{Builder, Built, Status};
 use modcube_skins::{Choice, Inspection, Library, Skin};
 use std::{
   path::{Path, PathBuf},
-  sync::Mutex,
+  sync::{
+    Mutex,
+    atomic::{AtomicBool, Ordering},
+  },
 };
-use tauri::{AppHandle, Manager, State, ipc::Response};
+use tauri::{AppHandle, Manager, State, ipc::{Channel, Response}};
 use tauri_plugin_opener::OpenerExt;
 
 type Shared<'a> = State<'a, Mutex<Library>>;
+type Making<'a> = State<'a, Mutex<Builder>>;
 type Reply<T> = Result<T, String>;
+
+/// 만드는 중에도 잠금을 기다리지 않고 취소할 수 있게 따로 둔다
+struct Cancel(AtomicBool);
 
 /// 오류는 화면에 보여 줄 문장으로 바꿔 보낸다
 fn with<T>(lib: &Shared, f: impl FnOnce(&mut Library) -> modcube_skins::Result<T>) -> Reply<T> {
@@ -81,6 +89,42 @@ fn cancel_import(lib: Shared, id: u32) -> Reply<()> {
   with(&lib, |l| l.cancel(id))
 }
 
+/// 보관함과 만들기를 함께 잠근다. 만드는 동안 스킨이 바뀌지 않게 한다
+fn with_both<T>(lib: &Shared, making: &Making, f: impl FnOnce(&Library, &mut Builder) -> modcube_skins::Result<T>) -> Reply<T> {
+  with(lib, |l| f(l, &mut making.lock().unwrap_or_else(|e| e.into_inner())))
+}
+
+#[tauri::command(async)]
+fn mod_status(lib: Shared, making: Making) -> Reply<Status> {
+  with_both(&lib, &making, |l, b| b.status(l))
+}
+
+#[tauri::command(async)]
+fn choose_game(lib: Shared, making: Making, path: PathBuf) -> Reply<()> {
+  with_both(&lib, &making, |_, b| b.set_game(&path))
+}
+
+#[tauri::command(async)]
+fn name_mod(lib: Shared, making: Making, name: &str) -> Reply<()> {
+  with_both(&lib, &making, |_, b| b.set_name(name))
+}
+
+#[tauri::command(async)]
+fn build_mod(lib: Shared, making: Making, cancel: State<Cancel>, replace_foreign: bool, progress: Channel<(usize, usize)>) -> Reply<Built> {
+  cancel.0.store(false, Ordering::Relaxed);
+  with_both(&lib, &making, |l, b| b.build(l, replace_foreign, &cancel.0, &mut |done, total| drop(progress.send((done, total)))))
+}
+
+#[tauri::command]
+fn cancel_build(cancel: State<Cancel>) {
+  cancel.0.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command(async)]
+fn restore_mod(lib: Shared, making: Making) -> Reply<()> {
+  with_both(&lib, &making, |_, b| b.restore())
+}
+
 /// 개발 빌드는 MODCUBE_LIBRARY 로 다른 보관함을 쓸 수 있다 (시험용)
 fn library_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
   if cfg!(debug_assertions) {
@@ -99,10 +143,14 @@ pub fn run() {
         let _ = w.set_focus();
       }
     }))
+    .plugin(tauri_plugin_clipboard_manager::init())
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_opener::init())
     .setup(|app| {
-      app.manage(Mutex::new(Library::open(&library_dir(app.handle())?)?));
+      let root = library_dir(app.handle())?;
+      app.manage(Mutex::new(Library::open(&root)?));
+      app.manage(Mutex::new(Builder::open(&root)));
+      app.manage(Cancel(AtomicBool::new(false)));
       Ok(())
     })
     .invoke_handler(tauri::generate_handler![
@@ -117,7 +165,13 @@ pub fn run() {
       open_skin_folder,
       inspect_import,
       commit_import,
-      cancel_import
+      cancel_import,
+      mod_status,
+      choose_game,
+      name_mod,
+      build_mod,
+      cancel_build,
+      restore_mod
     ])
     .run(tauri::generate_context!())
     .expect("모드큐브를 시작하지 못했습니다");
