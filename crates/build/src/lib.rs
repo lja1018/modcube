@@ -234,7 +234,7 @@ impl Builder {
     self.update(|s| s.name = name)
   }
 
-  fn game(&self) -> Result<Game> {
+  pub fn game(&self) -> Result<Game> {
     match &self.settings.game {
       Some(dir) => Game::open(dir),
       None => err("디아블로 2 레저렉션이 설치된 폴더를 먼저 골라 주세요"),

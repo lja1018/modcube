@@ -18,6 +18,7 @@ button.primary { background: var(--accent); color: var(--on-accent); border-colo
 button.danger { background: var(--err-bg); color: var(--err); border-color: var(--err); }
 button.link { border: none; background: none; color: var(--accent); padding: 0; }
 button.link:hover { text-decoration: underline; }
+button.link.quiet { color: var(--muted); } button.link.warn { color: var(--warn); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 input[type='checkbox'] { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; vertical-align: -3px; }
 .muted { color: var(--muted); } .warn { color: var(--warn); } .err { color: var(--err); }

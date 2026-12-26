@@ -2,7 +2,7 @@
 
 use flate2::{Compression, write::ZlibEncoder};
 use md5::{Digest, Md5};
-use modcube_game::{Game, Pack, Storage, prepare};
+use modcube_game::{Originals, Game, Pack, Storage, prepare};
 use std::{fs, io::Write, path::Path};
 
 const BUILD: &str = "00112233445566778899aabbccddeeff";
@@ -204,6 +204,37 @@ fn damage_is_an_error_not_a_crash() {
     fs::write(&path, &pack[..len]).unwrap();
     assert!(Pack::open(&path).is_err(), "{len}");
   }
+}
+
+#[test]
+fn keeps_one_original_per_game_version() {
+  let dir = tempfile::tempdir().unwrap();
+  let (game, o) = (make(&dir.path().join("game")), Originals::new(dir.path()));
+  let kept = |r: &modcube_game::Report| r.kept.iter().map(|k| k.version.clone()).collect::<Vec<_>>();
+  assert!(o.prepare(None).unwrap().kept.is_empty());
+
+  let r = o.prepare(Some(&game)).unwrap();
+  assert_eq!((kept(&r), r.missing, r.error), (vec!["3.4.95032".to_string()], 1, None));
+
+  // 게임이 업데이트되면 새로 만들고 예전 것은 남긴다. 10 은 9 보다 새 버전이다
+  let newer = Game { version: Some("3.10.1".into()), ..game.clone() };
+  assert_eq!(kept(&o.prepare(Some(&newer)).unwrap()), ["3.10.1", "3.4.95032"]);
+
+  // 깨진 원본은 다시 만든다
+  let pack = dir.path().join("originals/3.10.1.pack");
+  fs::write(&pack, "깨짐").unwrap();
+  o.prepare(Some(&newer)).unwrap();
+  assert!(Pack::open(&pack).is_ok());
+
+  // 게임을 읽지 못해도 있는 원본은 쓸 수 있고, 없는 버전만 이유를 알린다
+  fs::remove_dir_all(game.path.join("Data/data")).unwrap();
+  assert_eq!(o.prepare(Some(&newer)).unwrap().error, None);
+  let r = o.prepare(Some(&Game { version: Some("3.11.0".into()), ..game.clone() })).unwrap();
+  assert!(r.error.is_some() && r.kept.len() == 2);
+
+  o.delete("3.4.95032").unwrap();
+  assert_eq!(kept(&o.report(Some(&newer)).unwrap()), ["3.10.1"]);
+  assert!(o.delete("../settings").is_err() && o.delete("..").is_err());
 }
 
 /// MODCUBE_PACK=<원본.pack> MODCUBE_RAW=<다른 도구로 꺼낸 폴더: excel, strings, layouts, hd/items>

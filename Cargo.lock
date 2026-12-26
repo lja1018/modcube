@@ -2136,6 +2136,7 @@ name = "modcube"
 version = "0.0.0"
 dependencies = [
  "modcube-build",
+ "modcube-game",
  "modcube-skins",
  "tauri",
  "tauri-build",

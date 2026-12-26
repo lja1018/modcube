@@ -4,10 +4,12 @@ mod blte;
 mod bytes;
 mod game;
 mod index;
+mod originals;
 mod pack;
 mod storage;
 mod tvfs;
 
 pub use game::{Game, find};
+pub use originals::{Kept, Originals, Report};
 pub use pack::{Pack, Prepared, prepare};
 pub use storage::Storage;

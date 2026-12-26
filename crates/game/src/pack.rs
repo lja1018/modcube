@@ -157,6 +157,11 @@ impl Pack {
     self.names.keys().map(String::as_str)
   }
 
+  /// 글자 파일인데 읽지 못해 빠진 것의 수
+  pub(crate) fn missing(&self) -> usize {
+    self.names.iter().filter(|(rel, slot)| slot.is_none() && is_text(rel)).count()
+  }
+
   /// 보관한 원본 하나. 보관하지 않은 파일이면 None
   pub fn read(&mut self, rel: &str) -> Result<Option<Vec<u8>>> {
     let Some(Some(s)) = self.names.get(rel) else { return Ok(None) };

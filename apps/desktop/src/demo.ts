@@ -1,4 +1,4 @@
-import type { Backend, Candidate, ModStatus, Skin } from './backend.ts';
+import type { Backend, Candidate, ModStatus, Originals, Skin } from './backend.ts';
 
 /** 브라우저에서 화면만 볼 때 쓰는 가짜 보관함. 개발 서버에서만 불러온다 */
 const skin = (name: string, enabled: boolean, description: string, files: number, hasImage = false): Skin => ({
@@ -27,6 +27,8 @@ const edit = (name: string, change: Partial<Skin>) => {
 };
 
 let mod: Pick<ModStatus, 'game' | 'name' | 'canRestore'> = { game: null, name: 'modcube', canRestore: false };
+let kept: Originals['kept'] = [{ version: '3.3.91120', bytes: 71_200_000 }];
+const originals = (): Originals => ({ current: mod.game && '3.4.95032', missing: 0, kept, error: null });
 let built = '';
 let cancelled = false;
 const chosen = () => mod.name + JSON.stringify(skins.filter((s) => s.enabled).map((s) => s.name));
@@ -101,6 +103,15 @@ export const demoBackend: Backend = {
   },
   async cancelBuild() {
     cancelled = true;
+  },
+  async prepareOriginals() {
+    await new Promise((r) => setTimeout(r, 800));
+    if (mod.game && !kept.some((k) => k.version === '3.4.95032')) kept = [{ version: '3.4.95032', bytes: 77_400_000 }, ...kept];
+    return originals();
+  },
+  async deleteOriginal(version) {
+    kept = kept.filter((k) => k.version !== version);
+    return originals();
   },
   copy: (text) => navigator.clipboard.writeText(text),
   restoreMod: async () => void (built = '이전'),
