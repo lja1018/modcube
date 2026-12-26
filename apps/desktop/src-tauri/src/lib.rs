@@ -1,6 +1,7 @@
-//! 모드큐브 데스크톱 셸. 파일을 다루는 일은 `modcube-skins` 와 `modcube-build` 가 하고, 여기서는 화면과 이어 주기만 한다.
+//! 모드큐브 데스크톱 셸. 파일을 다루는 일은 `modcube-skins`, `modcube-build`, `modcube-game` 이 하고, 여기서는 화면과 이어 주기만 한다.
 
 use modcube_build::{Builder, Built, Status};
+use modcube_game::{Game, Originals, Report};
 use modcube_skins::{Choice, Inspection, Library, Skin};
 use std::{
   path::{Path, PathBuf},
@@ -125,6 +126,25 @@ fn restore_mod(lib: Shared, making: Making) -> Reply<()> {
   with_both(&lib, &making, |_, b| b.restore())
 }
 
+/// 게임 폴더만 물어보고 바로 놓는다. 원본을 준비하는 동안 다른 일을 막지 않는다
+fn with_originals<T>(making: &Making, originals: &State<Mutex<Originals>>, f: impl FnOnce(&Originals, Option<&Game>) -> modcube_skins::Result<T>) -> Reply<T> {
+  let game = making.lock().unwrap_or_else(|e| e.into_inner()).game().ok();
+  f(&originals.lock().unwrap_or_else(|e| e.into_inner()), game.as_ref()).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn prepare_originals(making: Making, originals: State<Mutex<Originals>>) -> Reply<Report> {
+  with_originals(&making, &originals, |o, game| o.prepare(game))
+}
+
+#[tauri::command(async)]
+fn delete_original(making: Making, originals: State<Mutex<Originals>>, version: &str) -> Reply<Report> {
+  with_originals(&making, &originals, |o, game| {
+    o.delete(version)?;
+    o.report(game)
+  })
+}
+
 /// 개발 빌드는 MODCUBE_LIBRARY 로 다른 보관함을 쓸 수 있다 (시험용)
 fn library_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
   if cfg!(debug_assertions) {
@@ -150,6 +170,7 @@ pub fn run() {
       let root = library_dir(app.handle())?;
       app.manage(Mutex::new(Library::open(&root)?));
       app.manage(Mutex::new(Builder::open(&root)));
+      app.manage(Mutex::new(Originals::new(&root)));
       app.manage(Cancel(AtomicBool::new(false)));
       Ok(())
     })
@@ -171,7 +192,9 @@ pub fn run() {
       name_mod,
       build_mod,
       cancel_build,
-      restore_mod
+      restore_mod,
+      prepare_originals,
+      delete_original
     ])
     .run(tauri::generate_context!())
     .expect("모드큐브를 시작하지 못했습니다");

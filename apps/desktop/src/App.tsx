@@ -3,6 +3,7 @@ import type { Backend, Choice, Inspection, ModStatus, Skin } from './backend.ts'
 import { BuildPanel } from './BuildPanel.tsx';
 import { DeleteDialog, OverlapDialog, PictureDialog, TextDialog } from './dialogs.tsx';
 import { ImportDialog } from './ImportDialog.tsx';
+import { useOriginals } from './Originals.tsx';
 import { moved } from './order.ts';
 import { SkinTable, type Action } from './SkinTable.tsx';
 
@@ -64,6 +65,8 @@ export function App({ backend }: { backend: Backend }) {
     [backend, say],
   );
   const runOrSay = useCallback((work?: () => Promise<unknown>) => run(work).catch((e) => say(String(e), true)), [run, say]);
+
+  const originals = useOriginals(backend, status?.game ?? null);
 
   // 여러 개를 받으면 하나씩 확인받는다
   const queue = useRef<string[]>([]);
@@ -177,7 +180,7 @@ export function App({ backend }: { backend: Backend }) {
       )}
       {skins && skins.length > 0 && <p className="guide">겹치는 부분은 아래쪽의 스킨으로 덮어씌워집니다. 스킨을 위아래로 끌어서 순서를 바꿀 수 있습니다.</p>}
       {skins && skins.length > 0 && <SkinTable skins={skins} onEnable={enable} onMove={move} onAction={act} />}
-      {skins && skins.length > 0 && status && <BuildPanel backend={backend} status={status} on={skins.filter((s) => s.enabled).length} run={run} say={say} />}
+      {skins && skins.length > 0 && status && <BuildPanel backend={backend} status={status} on={skins.filter((s) => s.enabled).length} run={run} say={say} originals={originals} />}
 
       {hover && <div className="drop-here">여기에 놓으면 스킨을 추가합니다</div>}
 

@@ -20,6 +20,9 @@ export interface Backend {
   build(replaceForeign: boolean, onProgress: (done: number, total: number) => void): Promise<Built>;
   cancelBuild(): Promise<void>;
   restoreMod(): Promise<void>;
+  /** 지금 게임 버전의 비교용 원본이 없으면 만든다. 다른 일과 같이 해도 된다 */
+  prepareOriginals(): Promise<Originals>;
+  deleteOriginal(version: string): Promise<Originals>;
   copy(text: string): Promise<void>;
   /** 고르지 않고 닫으면 빈 목록 */
   pick(what: 'zip' | 'folder' | 'picture' | 'game'): Promise<string[]>;
@@ -58,6 +61,17 @@ export interface ModStatus {
   canRestore: boolean;
   /** 캐릭터에 영향을 줄 수 있는 켜진 스킨 */
   risky: string[];
+}
+
+export interface Originals {
+  /** 지금 설치된 게임의 버전 */
+  current: string | null;
+  /** 지금 버전에서 읽지 못해 빠진 파일 수 */
+  missing: number;
+  /** 새 버전부터 */
+  kept: { version: string; bytes: number }[];
+  /** 지금 버전을 준비하지 못한 이유 */
+  error: string | null;
 }
 
 export interface Built {

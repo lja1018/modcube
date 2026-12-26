@@ -30,6 +30,8 @@ export const tauriBackend: Backend = {
     invoke('build_mod', { replaceForeign, progress: new Channel<[number, number]>(([done, total]) => onProgress(done, total)) }),
   cancelBuild: () => invoke('cancel_build'),
   restoreMod: () => invoke('restore_mod'),
+  prepareOriginals: () => invoke('prepare_originals'),
+  deleteOriginal: (version) => invoke('delete_original', { version }),
   copy: (text) => writeText(text),
 
   async pick(what) {

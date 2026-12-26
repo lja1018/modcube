@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Backend, Built, ModStatus } from './backend.ts';
 import { Dialog } from './Dialog.tsx';
+import { OriginalsLine, type OriginalsState } from './Originals.tsx';
 
 const STATE: Record<ModStatus['state'], string> = {
   none: '아직 만든 모드가 없습니다',
@@ -9,7 +10,7 @@ const STATE: Record<ModStatus['state'], string> = {
   foreign: '같은 이름의 다른 모드가 이미 있습니다',
 };
 
-export function BuildPanel({ backend, status, on, run, say }: {
+export function BuildPanel({ backend, status, on, run, say, originals }: {
   backend: Backend;
   status: ModStatus;
   /** 켜진 스킨 수 */
@@ -17,13 +18,15 @@ export function BuildPanel({ backend, status, on, run, say }: {
   /** 차례를 지켜 실행하고 목록과 상태를 다시 받는다 */
   run: (work?: () => Promise<unknown>) => Promise<void>;
   say: (text: string, bad?: boolean) => void;
+  originals: OriginalsState;
 }) {
   const { game, state, risky } = status;
   const [name, setName] = useState(status.name);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [asking, setAsking] = useState(false);
   const [built, setBuilt] = useState<Built | null>(null);
-  const option = `-mod ${status.name} -txt`;
+  // 맨 앞에 띄어쓰기가 한 칸 있어야 배틀넷 앱에서 적용된다
+  const option = ` -mod ${status.name} -txt`;
   const busy = progress !== null;
   const cancelled = useRef(false);
 
@@ -92,6 +95,7 @@ export function BuildPanel({ backend, status, on, run, say }: {
           {game ? '다른 폴더 고르기' : '폴더 고르기'}
         </button>
       </div>
+      {game && <OriginalsLine state={originals} />}
       <div className="line">
         <label className="label" htmlFor="mod-name">
           모드 이름
