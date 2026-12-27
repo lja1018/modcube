@@ -1,4 +1,4 @@
-use crate::{Cells, Pick, Picks, plan::Fnv};
+use crate::{Cells, ImageConflict, Pick, Picks, images, plan::Fnv};
 use modcube_merge::Cell;
 use modcube_skins::{Error, IoContext, Result, key};
 use serde::{Deserialize, Serialize};
@@ -11,9 +11,16 @@ use std::{
 /// 전에 충돌을 해결한 방법
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Saved {
-  /// 넣을 글자. 고르지 않고 그냥 둔 곳은 None 이고, 그때그때 아래쪽 스킨의 것을 쓴다
+  /// 넣을 글자. 이미지면 `ImageOption::id`. 고르지 않고 그냥 둔 곳은 None 이고, 그때그때 아래쪽 스킨의 것을 쓴다
   pub text: Option<String>,
   /// 하나씩 직접 고르거나 쓴 것
+  pub hand: bool,
+}
+
+/// 전에 이미지 충돌을 해결한 방법. 고르지 않고 그냥 둔 곳은 `id` 가 None
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SavedImage {
+  pub id: Option<String>,
   pub hand: bool,
 }
 
@@ -39,6 +46,10 @@ impl Choices {
     conflicts.iter().map(|c| (c.file.clone(), of(c))).collect()
   }
 
+  pub fn known_image(&self, conflict: &ImageConflict) -> Option<SavedImage> {
+    self.saved.get(&images::id(conflict)).map(|s| SavedImage { id: s.text.clone(), hand: s.hand })
+  }
+
   /// 모드에 넣었던 것이 지금 저장된 것과 같은지
   pub fn matches(&self, used: &Used) -> bool {
     used.iter().all(|(id, text)| self.saved.get(id).is_some_and(|s| s.text == *text))
@@ -59,7 +70,7 @@ impl Choices {
 }
 
 /// 이번에 나온 충돌을 모두, 고르지 않은 곳까지 저장할 모양으로 바꾼다
-pub(crate) fn made(conflicts: &[Cells], picks: Option<&Picks>) -> BTreeMap<String, Saved> {
+pub(crate) fn made(conflicts: &[Cells], images: &[ImageConflict], picks: Option<&Picks>) -> BTreeMap<String, Saved> {
   let mut all = BTreeMap::new();
   for c in conflicts {
     let picked = picks.and_then(|p| p.files.get(&c.file));
@@ -70,6 +81,10 @@ pub(crate) fn made(conflicts: &[Cells], picks: Option<&Picks>) -> BTreeMap<Strin
       };
       all.insert(id, saved);
     }
+  }
+  for c in images {
+    let picked = picks.and_then(|p| p.images.get(&c.file));
+    all.insert(images::id(c), Saved { text: picked.map(|p| p.id.clone()), hand: picked.is_some_and(|p| p.hand) });
   }
   all
 }
@@ -96,9 +111,7 @@ fn hash(file: &str, cell: &Cell) -> u64 {
   let mut hash = Fnv::new();
   hash.add(&[u8::from(cell.original.is_some())]);
   for part in [file, &cell.key, &cell.field, cell.original.as_deref().unwrap_or("")].into_iter().chain(texts) {
-    // 이어 붙인 자리가 달라도 같아 보이지 않게 길이를 함께 넣는다
-    hash.add(&(part.len() as u64).to_le_bytes());
-    hash.add(part.as_bytes());
+    hash.add_part(part);
   }
   hash.0
 }

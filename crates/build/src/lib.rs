@@ -1,14 +1,17 @@
 //! 모드 만들기.
 //!
 //! 켠 스킨을 목록 순서대로 겹쳐 `<게임>/mods/<이름>/<이름>.mpq/` 를 만든다.
-//! 여러 스킨에 있는 문자열 파일은 게임 원본과 비교해 합치고, 그 밖의 같은 파일은 아래쪽 스킨의 것을 쓴다.
+//! 여러 스킨에 있는 문자열 파일은 게임 원본과 비교해 합치고, 그림은 어느 스킨의 것을 쓸지 고른다.
+//! 그 밖의 같은 파일은 아래쪽 스킨의 것을 쓴다.
 //! 작업용 폴더 `mods/.modcube/` 안에 다 만든 뒤 이름만 바꿔 넣으므로, 실패하거나 취소해도 쓰던 모드는 그대로다.
 
 mod choices;
+mod images;
 mod merging;
 mod plan;
+mod sprite;
 
-pub use choices::Saved;
+pub use choices::{Saved, SavedImage};
 pub use modcube_game::Game;
 
 use choices::{Choices, Used};
@@ -96,6 +99,8 @@ pub struct Built {
   pub merged: usize,
   /// 여러 스킨이 같은 곳을 다르게 바꿔 하나를 골라 넣은 곳
   pub conflicts: usize,
+  /// 여러 스킨이 다르게 바꿔 하나를 골라 넣은 그림
+  pub images: usize,
   /// 합치지 못한 파일. 이유가 같은 것끼리 모은다
   pub unmerged: Vec<Unmerged>,
   pub millis: u64,
@@ -128,6 +133,28 @@ pub struct Review {
   pub files: Vec<Cells>,
   /// 전에 해결한 충돌. `Cells::file` → 몇 번째 충돌인지. 없는 것은 새 충돌이다
   pub saved: HashMap<String, HashMap<usize, Saved>>,
+  pub images: Vec<ImageConflict>,
+}
+
+/// 여러 스킨이 다르게 바꾼 그림 하나. 고해상도와 저해상도 파일은 하나로 묶는다
+#[derive(Debug, Clone, Serialize)]
+pub struct ImageConflict {
+  /// `data` 아래의 상대 경로
+  pub file: String,
+  /// 목록 순서대로. 내용이 같은 스킨은 하나로 묶는다
+  pub options: Vec<ImageOption>,
+  /// 고르지 않으면 넣는 것. 가장 아래쪽 스킨의 것이다
+  pub base: String,
+  /// 전에 해결한 방법. 새 충돌이면 None
+  pub saved: Option<SavedImage>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ImageOption {
+  /// 내용으로 만든 값
+  pub id: String,
+  pub skins: Vec<String>,
+  pub bytes: u64,
 }
 
 /// 파일 하나에서 스킨들이 바꾼 곳
@@ -146,6 +173,17 @@ pub struct Picks {
   pub fingerprint: String,
   /// `Cells::file` → 그 파일에서 고른 값. 고르지 않은 곳은 아래쪽 스킨의 것을 쓴다
   pub files: HashMap<String, HashMap<usize, Pick>>,
+  /// `ImageConflict::file` → 고른 그림. 고르지 않은 것은 아래쪽 스킨의 것을 쓴다
+  #[serde(default)]
+  pub images: HashMap<String, ImagePick>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ImagePick {
+  /// `ImageOption::id`
+  pub id: String,
+  /// 하나씩 직접 고른 것
+  pub hand: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -160,6 +198,8 @@ pub struct Builder {
   originals: Originals,
   settings: Settings,
   choices: Choices,
+  /// 마지막으로 돌려준 충돌의 그림 파일. (파일, 스킨 이름) 으로 찾는다
+  previews: HashMap<(String, String), PathBuf>,
 }
 
 /// 한 이름의 모드가 쓰는 폴더들. 모두 `mods` 안이라 이름 바꾸기만으로 옮겨진다
@@ -279,7 +319,7 @@ impl Builder {
     if settings.game.is_none() {
       settings.game = modcube_game::find();
     }
-    Builder { file, originals: Originals::new(root), settings, choices: Choices::open(root) }
+    Builder { file, originals: Originals::new(root), settings, choices: Choices::open(root), previews: HashMap::new() }
   }
 
   fn update(&mut self, change: impl FnOnce(&mut Settings)) -> Result<()> {
@@ -348,8 +388,8 @@ impl Builder {
     if sources.is_empty() {
       return err("켜져 있는 스킨이 없습니다. 모드에 넣을 스킨을 켜 주세요");
     }
-    let (plan, merger) = self.plan(&sources, &game)?;
-    if plan.files.is_empty() {
+    let (mut plan, merger) = self.plan(&sources, &game)?;
+    if plan.files.is_empty() && plan.images.is_empty() {
       return err("켜 둔 스킨에 게임 파일이 하나도 없습니다");
     }
     if game.running() {
@@ -367,11 +407,17 @@ impl Builder {
       return err("고르는 동안 스킨이나 게임이 바뀌었습니다. 창을 닫고 모드 만들기를 다시 눌러 주세요");
     }
     let Merging { ready, merged, conflicts, unmerged } = merge_all(&plan, &merger, picks, cancel)?;
-    if picks.is_none() && !conflicts.is_empty() {
+    let (items, mut images, same) = look_all(&plan, picks, cancel)?;
+    if picks.is_none() && !(conflicts.is_empty() && images.is_empty()) {
       let saved = self.choices.known(&conflicts);
-      return Ok(Made::Conflicts(Review { fingerprint: plan.fingerprint, files: conflicts, saved }));
+      for i in &mut images {
+        i.saved = self.choices.known_image(i);
+      }
+      self.previews = previews(&plan);
+      return Ok(Made::Conflicts(Review { fingerprint: plan.fingerprint, files: conflicts, saved, images }));
     }
-    let made = choices::made(&conflicts, picks);
+    plan.add(items);
+    let made = choices::made(&conflicts, &images, picks);
 
     remove_dir(&p.new)?;
     let mark = Marker {
@@ -409,14 +455,21 @@ impl Builder {
     Ok(Made::Built(Built {
       skins: sources.len(),
       files: plan.files.len(),
-      overlapped: plan.overlapped + unmerged.iter().map(|u| u.files.len()).sum::<usize>(),
+      overlapped: plan.overlapped + same + unmerged.iter().map(|u| u.files.len()).sum::<usize>(),
       merged,
       conflicts: conflicts.iter().map(|c| c.cells.len()).sum(),
+      images: images.len(),
       unmerged,
       millis: started.elapsed().as_millis() as u64,
       new_name,
       kept_as,
     }))
+  }
+
+  /// 마지막으로 돌려준 충돌의 그림. 너비, 높이, 장수(u32 셋) 뒤에 RGBA 가 이어진다. 읽지 못하는 그림이면 비어 있다
+  pub fn image(&self, file: &str, skin: &str) -> Result<Vec<u8>> {
+    let Some(path) = self.previews.get(&(file.into(), skin.into())) else { return err("이미지를 찾을 수 없습니다") };
+    Ok(sprite::decode(&fs::read(path).at("스킨 파일 읽기", path)?).unwrap_or_default())
   }
 
   /// 충돌 없이 합쳐지는 곳들
@@ -513,6 +566,24 @@ fn merge_all(plan: &Plan, merger: &Merger, picks: Option<&Picks>, cancel: &Atomi
     })
     .collect();
   Ok(out)
+}
+
+/// 겹친 그림을 모두 비교한다. (모드에 넣을 파일, 충돌, 내용이 같아 하나만 넣은 파일 수)
+fn look_all(plan: &Plan, picks: Option<&Picks>, cancel: &AtomicBool) -> Result<(Vec<Item>, Vec<ImageConflict>, usize)> {
+  let (mut items, mut conflicts, mut same) = (Vec::new(), Vec::new(), 0);
+  each(&plan.images, cancel, |i| i.look(picks.and_then(|p| p.images.get(&i.file))), |looked| {
+    items.extend(looked.items);
+    conflicts.extend(looked.conflict);
+    same += looked.same;
+  })?;
+  conflicts.sort_unstable_by(|a, b| a.file.cmp(&b.file));
+  Ok((items, conflicts, same))
+}
+
+/// 미리 볼 파일. 고해상도 파일이 앞이다
+fn previews(plan: &Plan) -> HashMap<(String, String), PathBuf> {
+  let of = |i: &images::Image| i.skins.iter().filter_map(|(skin, files)| Some(((i.file.clone(), skin.clone()), files.first()?.path.clone()))).collect::<Vec<_>>();
+  plan.images.iter().flat_map(of).collect()
 }
 
 fn write_mod(

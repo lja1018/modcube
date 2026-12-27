@@ -1,4 +1,4 @@
-import type { Backend, Candidate, Cells, ModStatus, Originals, Review, Skin } from './backend.ts';
+import type { Backend, Candidate, Cells, ImageConflict, ModStatus, Originals, Picture, Review, Skin } from './backend.ts';
 
 /** 브라우저에서 화면만 볼 때 쓰는 가짜 보관함. 개발 서버에서만 불러온다 */
 const skin = (name: string, enabled: boolean, description: string, files: number, hasImage = false): Skin => ({
@@ -14,6 +14,11 @@ let skins: Skin[] = [
   skin('별표 붙이기', true, '물약 이름 앞에 별표를 붙입니다', 7),
   skin('효과 적어 두기', true, '물약 이름에 효과를 적습니다', 8),
   skin('옛날 이름', true, '물약을 옛날 이름으로 바꿉니다', 9),
+  skin('룬 이미지 보라색으로', true, '룬 이미지를 보라색으로 바꿉니다', 20),
+  skin('룬 이미지 붉은색으로', true, '룬 이미지를 붉은색으로 바꿉니다', 21),
+  skin('룬 이미지에 번호 크게', true, '앞쪽 룬 이미지에 번호를 크게 넣습니다', 22),
+  skin('캐릭터 버튼 파란색으로', true, '캐릭터 버튼 이미지를 파란색으로 바꿉니다', 23),
+  skin('캐릭터 버튼 초록색으로', true, '캐릭터 버튼 이미지를 초록색으로 바꿉니다', 24),
   skin('빈 스킨', false, '', 0),
 ];
 
@@ -89,15 +94,68 @@ const words = (): { conflicts: Cells[]; settled: Cells[] } => {
   return on.length > 1 ? { conflicts, settled } : { conflicts: [], settled: [] };
 };
 
+/** 이미지를 바꾸는 가짜 스킨. 파일 수로 알아본다 */
+const PAINTS = new Map([[20, '#6b2fb5'], [21, '#b02a4a'], [22, '#3f6f5a'], [23, '#2f5fb0'], [24, '#2f8a3f']]);
+const RUNES = 'el eld tir nef eth ith tal ral ort thul amn sol shael dol hel io lum ko fal lem pul um mal ist gul vex ohm lo sur ber jah cham zod'.split(' ');
+const BUTTONS = ['amazon', 'assassin', 'barbarian', 'sorceress'];
+const imageOf = new Map<string, ImageConflict['saved']>();
+const imageId = (i: ImageConflict) => JSON.stringify([i.file, i.options.map((o) => o.id).sort()]);
+
+/** 스킨 셋이 충돌하는 곳, 여러 장이 이어진 버튼, 읽지 못하는 이미지가 모두 나온다 */
+const imageConflicts = (): ImageConflict[] => {
+  const on = skins.filter((s) => s.enabled && PAINTS.has(s.files));
+  const clash = (file: string, kinds: number[], bytes: number): ImageConflict[] => {
+    const options = on.filter((s) => kinds.includes(s.files)).map((s) => ({ id: String(s.files), skins: [s.name], bytes }));
+    if (options.length < 2) return [];
+    const image: ImageConflict = { file, options, base: options.at(-1)!.id, saved: null };
+    return [{ ...image, saved: imageOf.get(imageId(image)) ?? null }];
+  };
+  return [
+    ...RUNES.flatMap((r, n) => clash(`hd/global/ui/items/misc/rune/${r}_rune.sprite`, n < 6 ? [20, 21, 22] : [20, 21], 48_100)),
+    ...BUTTONS.flatMap((b) => clash(`hd/global/ui/panel/buttons/${b}.sprite`, [23, 24], 254_056)),
+    ...clash('hd/global/ui/panel/buttons/unknown.sprite', [23, 24], 91_300),
+  ];
+};
+
+const paint = (file: string, kind: number): Picture | null => {
+  const name = file.slice(file.lastIndexOf('/') + 1).replace(/(_rune)?\.sprite$/, '');
+  if (name === 'unknown') return null;
+  const rune = RUNES.indexOf(name);
+  const [size, frames] = rune < 0 ? [126, 4] : [98, 1];
+  const canvas = document.createElement('canvas');
+  canvas.width = size * frames;
+  canvas.height = size;
+  const c = canvas.getContext('2d')!;
+  for (let n = 0; n < frames; n++) {
+    c.setTransform(1, 0, 0, 1, n * size, 0);
+    c.globalAlpha = 1 - n * 0.2;
+    c.fillStyle = PAINTS.get(kind)!;
+    c.beginPath();
+    c.roundRect(8, 14, size - 16, size - 24, rune < 0 ? 4 : 18);
+    c.fill();
+    c.fillStyle = '#fff';
+    c.textAlign = 'center';
+    c.font = 'bold 22px sans-serif';
+    c.fillText(rune < 0 ? name.slice(0, 8) : name, size / 2, size - 24);
+    if (rune >= 0) {
+      c.font = `bold ${kind === 22 ? 44 : 20}px sans-serif`;
+      c.fillText(String(rune + 1), size / 2, 50);
+    }
+  }
+  return { width: canvas.width, height: size, frames, pixels: c.getImageData(0, 0, canvas.width, size).data as Picture['pixels'] };
+};
+
 const imports = new Map<number, Candidate[]>();
 let nextId = 1;
 
 export const demoBackend: Backend = {
   async list() {
     const on = skins.filter((s) => s.enabled && WORDS.has(s.files));
+    const images = imageConflicts();
+    const shared = (a: string, b: string) => images.filter((i) => [a, b].every((s) => i.options.some((o) => o.skins.includes(s)))).length;
     return skins.map((s) => ({
       ...s,
-      overlaps: on.includes(s) ? on.filter((o) => o !== s).map((o) => ({ name: o.name, files: 2 })) : [],
+      overlaps: skins.filter((o) => o !== s).map((o) => ({ name: o.name, files: on.includes(s) && on.includes(o) ? 2 : shared(s.name, o.name) })).filter((o) => o.files > 0),
     }));
   },
   enable: async (name, enabled) => edit(name, { enabled }),
@@ -154,10 +212,12 @@ export const demoBackend: Backend = {
     mod = { ...mod, name };
   },
   settled: async () => words().settled,
+  image: async (file, name) => paint(file, skins[at(name)]!.files),
   async build(_, picks, onProgress) {
     cancelled = false;
     const { conflicts } = words();
-    if (!picks && conflicts.length > 0) {
+    const images = imageConflicts();
+    if (!picks && conflicts.length + images.length > 0) {
       const saved: Review['saved'] = {};
       for (const { file, cells } of conflicts) {
         saved[file] = {};
@@ -166,7 +226,7 @@ export const demoBackend: Backend = {
           if (old) saved[file]![n] = old;
         });
       }
-      return { conflicts: { fingerprint: chosen(), files: conflicts, saved } };
+      return { conflicts: { fingerprint: chosen(), files: conflicts, saved, images } };
     }
     for (let done = 0; done <= 551; done += 19) {
       onProgress(done, 551);
@@ -174,11 +234,12 @@ export const demoBackend: Backend = {
       if (cancelled) throw '모드 만들기를 취소했습니다. 쓰던 모드는 그대로입니다';
     }
     for (const { file, cells } of conflicts) cells.forEach((c, n) => solved.set(idOf(file, c), picks?.files[file]?.[n] ?? { text: null, hand: false }));
+    for (const i of images) imageOf.set(imageId(i), picks?.images[i.file] ?? { id: null, hand: false });
     mod = { ...mod, canRestore: built !== '' };
     const newName = built === '';
     built = chosen();
     const count = conflicts.reduce((n, f) => n + f.cells.length, 0);
-    return { built: { skins: 3, files: 551, overlapped: 71, merged: 3, conflicts: count, unmerged: [], millis: 640, newName, keptAs: null } };
+    return { built: { skins: 3, files: 551, overlapped: 0, merged: 3, conflicts: count, images: images.length, unmerged: [], millis: 640, newName, keptAs: null } };
   },
   async cancelBuild() {
     cancelled = true;

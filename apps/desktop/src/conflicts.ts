@@ -127,10 +127,10 @@ export function chooseAll(rows: Row[], choices: Choices, skin: string): { choice
   return { choices: next, matched, kept };
 }
 
-export function toPicks(fingerprint: string, choices: Choices): Picks {
+export function toPicks(choices: Choices): Picks['files'] {
   const files: Picks['files'] = {};
   for (const [row, { text, hand }] of choices) (files[row.file] ??= {})[row.at] = { text, hand };
-  return { fingerprint, files };
+  return files;
 }
 
 /** 게임이 숫자나 이름으로 바꿔 넣는 자리 (`%d`, `%0` 등) 가 원본과 같은지 */

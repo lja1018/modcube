@@ -29,6 +29,12 @@ export const tauriBackend: Backend = {
   build: (replaceForeign, picks, onProgress) =>
     invoke('build_mod', { replaceForeign, picks, progress: new Channel<[number, number]>(([done, total]) => onProgress(done, total)) }),
   settled: () => invoke('settled_words'),
+  async image(file, skin) {
+    const got = await invoke<ArrayBuffer>('conflict_image', { file, skin });
+    if (got.byteLength === 0) return null;
+    const [width, height, frames] = new Uint32Array(got, 0, 3) as unknown as [number, number, number];
+    return { width, height, frames, pixels: new Uint8ClampedArray(got, 12) };
+  },
   cancelBuild: () => invoke('cancel_build'),
   restoreMod: () => invoke('restore_mod'),
   prepareOriginals: () => invoke('prepare_originals'),

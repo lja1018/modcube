@@ -192,7 +192,7 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
           order={on}
           progress={progress}
           error={failed}
-          loadSettled={() => backend.settled()}
+          backend={backend}
           onBuild={(picks) => void build(picks)}
           onStop={stop}
           onClose={() => setReview(null)}

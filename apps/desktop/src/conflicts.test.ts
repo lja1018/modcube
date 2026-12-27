@@ -46,11 +46,11 @@ test('한꺼번에 골라도 직접 고른 것과 그 스킨이 바꾸지 않은
   expect([got.matched, got.kept]).toEqual([1, 1]);
   expect(rows.map((r) => resultOf(r, got.choices))).toEqual(['ÿc4검', '직접', 'Bow', '룬!']);
   expect(hand.size).toBe(1);
-  expect(toPicks('f', got.choices)).toEqual({ fingerprint: 'f', files: { 'a.json': { 0: { text: 'ÿc4검', hand: false }, 1: { text: '직접', hand: true } } } });
+  expect(toPicks(got.choices)).toEqual({ 'a.json': { 0: { text: 'ÿc4검', hand: false }, 1: { text: '직접', hand: true } } });
 });
 
 test('아래쪽 스킨과 같은 글자도 고른 것으로 남긴다', () => {
-  expect(toPicks('f', new Map([[rows[0]!, { text: '칼', hand: true }]])).files).toEqual({ 'a.json': { 0: { text: '칼', hand: true } } });
+  expect(toPicks(new Map([[rows[0]!, { text: '칼', hand: true }]]))).toEqual({ 'a.json': { 0: { text: '칼', hand: true } } });
   const got = chooseAll(rows, none, '나');
   expect(got.matched).toBe(4);
   expect(got.choices.get(rows[0]!)).toEqual({ text: '칼', hand: false });
