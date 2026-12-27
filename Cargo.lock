@@ -2171,7 +2171,10 @@ dependencies = [
 name = "modcube-build"
 version = "0.0.0"
 dependencies = [
+ "flate2",
+ "md-5",
  "modcube-game",
+ "modcube-merge",
  "modcube-skins",
  "serde",
  "serde_json",
@@ -2188,6 +2191,13 @@ dependencies = [
  "serde",
  "tempfile",
  "winreg 0.55.0",
+]
+
+[[package]]
+name = "modcube-merge"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

@@ -70,6 +70,15 @@ impl Originals {
     prepare(&storage, &self.path(storage.version())?).map(drop)
   }
 
+  /// 이 버전의 원본이 준비되어 있는지. 내용은 열어 보지 않는다
+  pub fn has(&self, version: &str) -> bool {
+    self.path(version).is_ok_and(|p| p.is_file())
+  }
+
+  pub fn open(&self, version: &str) -> Result<Pack> {
+    Pack::open(&self.path(version)?)
+  }
+
   /// 게임의 모든 파일 이름. 지금 버전이 없으면 보관한 것 중 가장 새 버전의 것
   pub fn names(&self, game: Option<&Game>) -> Vec<String> {
     let kept = self.kept().unwrap_or_default();

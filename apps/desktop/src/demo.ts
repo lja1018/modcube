@@ -119,7 +119,7 @@ export const demoBackend: Backend = {
     mod = { ...mod, canRestore: built !== '' };
     const newName = built === '';
     built = chosen();
-    return { skins: 3, files: 551, overlapped: 74, millis: 640, newName, keptAs: null };
+    return { skins: 3, files: 551, overlapped: 71, merged: 3, conflicts: 452, unmerged: [], millis: 640, newName, keptAs: null };
   },
   async cancelBuild() {
     cancelled = true;

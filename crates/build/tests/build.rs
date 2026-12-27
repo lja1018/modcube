@@ -171,7 +171,93 @@ fn remembers_the_folder_and_name() {
   assert_eq!((s.name.as_str(), s.game.is_some()), ("MyMod", true));
 }
 
-/// 실제 스킨으로 시간을 잰다: MODCUBE_REAL=<폴더> cargo test --release -p modcube-build -- --ignored --nocapture
+/// 게임 원본 보관 파일을 직접 만든다. 형식은 `crates/game/src/pack.rs`. 내용이 None 이면 이름만 있고 보관하지 못한 파일
+fn put_originals(b: &Bench, files: &[(&str, Option<&[u8]>)]) {
+  use md5::{Digest, Md5};
+  let (mut out, mut table) = (Vec::new(), String::new());
+  for (rel, body) in files {
+    table += rel;
+    if let Some(body) = body {
+      let blob = [b"BLTE\0\0\0\0N", *body].concat();
+      let key: String = Md5::digest(&blob)[..9].iter().map(|b| format!("{b:02x}")).collect();
+      table += &format!("\t{}\t{}\t{key}", out.len(), blob.len());
+      out.extend(blob);
+    }
+    table += "\n";
+  }
+  let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+  std::io::Write::write_all(&mut z, table.as_bytes()).unwrap();
+  let (at, table) = (out.len() as u64, z.finish().unwrap());
+  out.extend(&table);
+  out.extend(at.to_be_bytes());
+  out.extend((table.len() as u64).to_be_bytes());
+  out.extend(Md5::digest(&table));
+  out.extend(b"MCPACK01");
+  put(b.dir.path(), "game/.build.info", "Active!DEC:1|Version!STRING:0\n1|3.4.95032\n");
+  let dir = b.dir.path().join("lib/originals");
+  fs::create_dir_all(&dir).unwrap();
+  fs::write(dir.join("3.4.95032.pack"), out).unwrap();
+}
+
+const UI: &str = "local/lng/strings/ui.json";
+
+fn words(en: &str, ko: &str) -> String {
+  format!(r#"[{{"id":1,"Key":"a","enUS":"{en}","koKR":"{ko}"}}]"#)
+}
+
+#[test]
+fn merges_strings_against_the_game_original() {
+  let mut b = setup();
+  put_originals(&b, &[(UI, Some(words("A", "가").as_bytes()))]);
+  b.add("위", &[("local/lng/strings/UI.json", &words("B", "가")), ("hd/a", "1"), ("local/lng/strings/new.json", "[]")]);
+  b.add("아래", &[(UI, &words("A", "나")), ("hd/a", "2"), ("local/lng/strings/new.json", "[]")]);
+  let r = b.build().unwrap();
+  assert_eq!(b.read(UI), words("B", "나"));
+  assert_eq!((r.files, r.overlapped, r.merged, r.conflicts, r.unmerged.len()), (3, 1, 1, 0, 0), "내용이 같은 new.json 은 합친 것으로 세지 않는다");
+  assert_eq!(b.state(), State::Current);
+
+  b.add("맨 아래", &[(UI, &words("C", "나"))]);
+  assert_eq!(b.build().unwrap().conflicts, 1);
+  assert_eq!(b.read(UI), words("C", "나"));
+  b.lib.move_to("위", 1).unwrap();
+  assert_eq!(b.state(), State::Stale, "합친 파일은 가운데 스킨의 순서도 결과를 바꾼다");
+}
+
+#[test]
+fn uses_the_lower_skin_whole_until_the_original_is_ready() {
+  let mut b = setup();
+  b.add("위", &[(UI, &words("B", "가"))]);
+  b.add("아래", &[(UI, &words("A", "나"))]);
+  let r = b.build().unwrap();
+  assert_eq!((b.read(UI), r.merged, r.overlapped), (words("A", "나"), 0, 1));
+  assert_eq!((r.unmerged[0].files.as_slice(), r.unmerged[0].reason.contains("준비되지 않았습니다")), (&[UI.to_string()][..], true));
+  assert_eq!(b.state(), State::Current);
+
+  put_originals(&b, &[(UI, Some(words("A", "가").as_bytes()))]);
+  assert_eq!(b.state(), State::Stale, "원본이 준비되면 다시 만들어 합칠 수 있다");
+  assert_eq!(b.build().unwrap().merged, 1);
+
+  // 깨진 원본은 없는 것과 같다
+  fs::write(b.dir.path().join("lib/originals/3.4.95032.pack"), "x").unwrap();
+  assert_eq!(b.build().unwrap().unmerged.len(), 1);
+  assert_eq!(b.state(), State::Stale);
+}
+
+#[test]
+fn says_why_a_file_could_not_be_merged() {
+  let mut b = setup();
+  put_originals(&b, &[(UI, None)]);
+  let broken = "local/lng/strings/bad.json";
+  b.add("위", &[(UI, "[]"), (broken, "[\n{")]);
+  b.add("아래", &[(UI, "[ ]"), (broken, "[]")]);
+  let r = b.build().unwrap();
+  let reasons: Vec<_> = r.unmerged.iter().map(|u| (u.reason.as_str(), u.files[0].as_str())).collect();
+  assert_eq!(reasons, [("비교할 게임 원본에 이 파일이 빠져 있습니다", UI), ("위 스킨의 파일을 2번째 줄에서 읽지 못했습니다", broken)]);
+  assert_eq!((b.read(UI), b.read(broken)), ("[ ]".into(), "[]".into()));
+}
+
+/// 실제 스킨으로 시간을 잰다. 게임의 `strings` 폴더를 MODCUBE_STRINGS 로 주면 합치는 시간까지 잰다:
+/// MODCUBE_REAL=<폴더> cargo test --release -p modcube-build -- --ignored --nocapture
 #[test]
 #[ignore = "실제 스킨이 필요하다"]
 fn builds_real_skins() {
@@ -179,6 +265,14 @@ fn builds_real_skins() {
   let i = b.lib.inspect(Path::new(&std::env::var("MODCUBE_REAL").unwrap()), &Vec::new).unwrap();
   let all: Vec<_> = i.candidates.iter().enumerate().map(|(index, c)| Choice { index, name: c.name.clone(), replace: false, places: vec![] }).collect();
   b.lib.import(i.id, &all).unwrap();
+  if let Some(dir) = std::env::var_os("MODCUBE_STRINGS") {
+    let files: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+    let files: Vec<_> = files.iter().map(|p| (format!("local/lng/strings/{}", p.file_name().unwrap().to_str().unwrap()), fs::read(p).unwrap())).collect();
+    // 실제 원본처럼 이름이 15만 개 있게 한다
+    let names: Vec<_> = (0..150_000).map(|n| format!("hd/items/armor/some_folder/file_{n}.model")).collect();
+    let kept = files.iter().map(|(rel, body)| (rel.as_str(), Some(body.as_slice())));
+    put_originals(&b, &kept.chain(names.iter().map(|n| (n.as_str(), None))).collect::<Vec<_>>());
+  }
   for _ in 0..3 {
     println!("{:?}", b.build().unwrap());
   }

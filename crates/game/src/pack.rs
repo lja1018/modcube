@@ -157,6 +157,11 @@ impl Pack {
     self.names.keys().map(String::as_str)
   }
 
+  /// 그 버전의 게임에 있던 파일인지. 있는데 `read` 가 None 이면 보관하지 못한 것이다
+  pub fn contains(&self, rel: &str) -> bool {
+    self.names.contains_key(rel)
+  }
+
   /// 글자 파일인데 읽지 못해 빠진 것의 수
   pub(crate) fn missing(&self) -> usize {
     self.names.iter().filter(|(rel, slot)| slot.is_none() && is_text(rel)).count()
