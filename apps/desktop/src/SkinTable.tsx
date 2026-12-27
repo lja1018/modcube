@@ -126,7 +126,7 @@ export function SkinTable({ skins, onEnable, onMove, onAction }: {
                 <input type="checkbox" aria-label={`${s.name} 적용`} checked={s.enabled} onChange={(e) => onEnable(s.name, e.target.checked)} />
               </td>
               <td className="c-order">
-                <span className="grip" title="잡고 끌면 순서를 바꿀 수 있습니다">
+                <span className="grip" title="끌어서 순서 바꾸기">
                   ⠿ <b>{i + 1}</b>
                 </span>
                 <button type="button" aria-label={`${s.name} 위로`} disabled={i === 0} onClick={() => onMove(s.name, i - 1)}>
@@ -150,7 +150,7 @@ export function SkinTable({ skins, onEnable, onMove, onAction }: {
                 )}
               </td>
               <td className="c-state">
-                {s.files === 0 && <span className="err">스킨 파일이 없음</span>}
+                {s.files === 0 && <span className="err">파일 없음</span>}
                 {s.overlaps.length > 0 && (
                   <button type="button" className="link" onClick={() => onAction('overlaps', s)}>
                     스킨 {s.overlaps.length}개와 겹침

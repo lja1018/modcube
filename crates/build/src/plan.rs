@@ -1,7 +1,10 @@
-use crate::images::{self, Image, ImageFile};
+use crate::{
+  assets,
+  images::{self, Image, ImageFile},
+};
 use modcube_skins::{IoContext, Result, Source, key};
 use std::{
-  collections::{BTreeMap, HashMap},
+  collections::{BTreeMap, HashMap, HashSet},
   fs, 
   path::PathBuf,
   time::UNIX_EPOCH,
@@ -16,6 +19,8 @@ pub(crate) struct Item {
 
 pub(crate) enum From {
   Copy(PathBuf),
+  /// 새로 만든 내용
+  Made(Vec<u8>),
   /// 여러 스킨에 있어 합칠 파일. 목록 순서대로 (스킨 이름, 파일)
   Merge(Vec<(String, PathBuf)>),
 }
@@ -27,7 +32,7 @@ pub(crate) struct Plan {
   /// 여러 스킨에 있는 그림. 내용을 비교하고 고른 뒤에 `files` 에 넣는다
   pub images: Vec<Image>,
   /// 여러 스킨에 있지만 합칠 수 없어 아래쪽 스킨의 것을 쓰는 파일
-  pub overlapped: usize,
+  pub overlapped: HashSet<String>,
   pub risky: Vec<String>,
   /// 결과물이 같으면 같은 값. 겹치지 않는 스킨끼리 순서만 바꾸면 달라지지 않는다
   pub fingerprint: String,
@@ -55,15 +60,19 @@ impl Fnv {
 }
 
 impl Plan {
-  /// `original` 은 합칠 때 비교할 게임 원본의 버전. 준비되지 않았으면 None
-  pub fn new(sources: &[Source], original: Option<&str>) -> Result<Self> {
+  /// `original` 은 합칠 때 비교할 게임 원본의 버전. 준비되지 않았으면 None. `custom` 은 직접 지정한 소리와 글꼴
+  pub fn new(sources: &[Source], original: Option<&str>, custom: &str) -> Result<Self> {
     let mut found: HashMap<String, Vec<(usize, &str)>> = HashMap::new();
     let mut risky = Vec::new();
+    let mut sounding = Vec::new();
     for (n, s) in sources.iter().enumerate() {
-      let mut excel = false;
+      let (mut excel, mut assets) = (false, Vec::new());
       for rel in &s.files {
         let k = key(rel);
         excel |= k.starts_with("global/excel/");
+        if assets::relevant(&k) {
+          assets.push(k.clone());
+        }
         let places = found.entry(k).or_default();
         // 한 스킨에 대소문자만 다른 같은 파일이 있으면 뒤의 것을 쓴다
         places.retain(|(before, _)| *before != n);
@@ -71,6 +80,10 @@ impl Plan {
       }
       if excel {
         risky.push(s.name.clone());
+      }
+      if !assets.is_empty() {
+        assets.sort_unstable();
+        sounding.push(assets);
       }
     }
     let mut all: Vec<_> = found.into_iter().collect();
@@ -84,16 +97,22 @@ impl Plan {
     let mut groups: BTreeMap<String, BTreeMap<usize, Vec<ImageFile>>> = BTreeMap::new();
     let mut hash = Fnv::new();
     let mut files = Vec::with_capacity(all.len());
-    let mut overlapped = 0;
+    let mut overlapped = HashSet::new();
+    // 룬 소리와 글꼴은 파일이 겹치지 않아도 스킨 순서에 따라 달라질 수 있다
+    if sounding.len() > 1 || !custom.is_empty() {
+      sounding.iter().flatten().map(String::as_str).chain([custom, original.unwrap_or("")]).for_each(|t| hash.add_part(t));
+    }
     for (k, places) in all {
       let shared = places.len() > 1;
       let merge = shared && (modcube_merge::is_strings(&k) || modcube_merge::is_parts(&k));
       let image = images::group(&k).filter(|g| shared_images[g]);
-      overlapped += usize::from(shared && !merge && image.is_none());
+      if shared && !merge && image.is_none() {
+        overlapped.insert(k.clone());
+      }
       hash.add(k.as_bytes());
       hash.add(&[0]);
-      // 합친 파일은 겹친 스킨 모두와 순서, 비교한 원본에 따라, 겹친 그림은 고른 스킨에 따라 달라진다. 나머지는 아래쪽 스킨의 것만 본다
-      let used = if merge || image.is_some() { &places[..] } else { &places[places.len() - 1..] };
+      // 합친 파일은 겹친 스킨 모두와 순서, 비교한 원본에 따라, 겹친 그림은 고른 스킨에 따라 달라진다. 룬 소리와 글꼴도 고를 수 있다. 나머지는 아래쪽 스킨의 것만 본다
+      let used = if merge || image.is_some() || assets::relevant(&k) { &places[..] } else { &places[places.len() - 1..] };
       let (mut size, mut parts) = (0, Vec::with_capacity(used.len()));
       for (n, rel) in used {
         let from = sources[*n].dir.join(rel);
@@ -101,7 +120,7 @@ impl Plan {
         let time = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
         hash.add(&meta.len().to_le_bytes());
         hash.add(&time.to_le_bytes());
-        size += meta.len();
+        size = if merge { size + meta.len() } else { meta.len() };
         if let Some(group) = &image {
           // 저해상도 파일 이름(`x.lowend.sprite`)이 고해상도(`x.sprite`)보다 앞에 오므로 고해상도를 앞에 끼운다
           let same = groups.entry(group.clone()).or_default().entry(*n).or_default();
@@ -118,7 +137,7 @@ impl Plan {
         hash.add(b"merge");
         hash.add(original.unwrap_or("").as_bytes());
       }
-      let from = if merge { From::Merge(parts) } else { From::Copy(parts.remove(0).1) };
+      let from = if merge { From::Merge(parts) } else { From::Copy(parts.swap_remove(parts.len() - 1).1) };
       files.push(Item { rel: places[places.len() - 1].1.to_string(), from, size });
     }
     let images = groups
@@ -134,21 +153,25 @@ impl Plan {
     Ok(plan)
   }
 
-  /// 그림에서 고른 파일을 더한다
+  /// 고른 파일을 더한다. 같은 자리의 파일이 이미 있으면 바꾼다
   pub fn add(&mut self, items: Vec<Item>) {
+    let new: HashSet<String> = items.iter().map(|i| key(&i.rel)).collect();
+    if !new.is_empty() {
+      self.files.retain(|f| !new.contains(&key(&f.rel)));
+    }
     self.files.extend(items);
     self.sort();
   }
 
   fn sort(&mut self) {
-    self.files.sort_by_key(|f| (matches!(f.from, From::Copy(_)), std::cmp::Reverse(f.size)));
+    self.files.sort_by_key(|f| (!matches!(f.from, From::Merge(_)), std::cmp::Reverse(f.size)));
   }
 
   /// 합칠 파일과 그 파일이 있는 스킨들
   pub fn merges(&self) -> impl Iterator<Item = (&Item, &[(String, PathBuf)])> {
     self.files.iter().filter_map(|f| match &f.from {
       From::Merge(parts) => Some((f, parts.as_slice())),
-      From::Copy(_) => None,
+      From::Copy(_) | From::Made(_) => None,
     })
   }
 }

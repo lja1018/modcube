@@ -46,14 +46,14 @@ export function OriginalsLine({ state }: { state: OriginalsState }) {
     <div className="line">
       <span className="label" />
       {!info ? (
-        <span className="muted" role="status">비교용 게임 원본을 준비하는 중입니다…</span>
+        <span className="muted" role="status">비교용 게임 원본 준비 중…</span>
       ) : (
         <button type="button" className={now ? 'link quiet' : 'link warn'} onClick={() => setOpen(true)}>
           {now
-            ? `비교용 게임 원본: ${now.version} 준비됨 (${size(now.bytes)})`
+            ? `비교용 게임 원본: ${now.version} 준비 완료 (${size(now.bytes)})`
             : info.error
               ? '비교용 게임 원본을 준비하지 못했습니다. 이유 보기'
-              : '비교용 게임 원본이 아직 없습니다'}
+              : '비교용 게임 원본이 없습니다'}
         </button>
       )}
       {open && <OriginalsDialog state={state} onClose={() => setOpen(false)} />}
@@ -74,11 +74,11 @@ function OriginalsDialog({ state: { info, prepare, remove }, onClose }: { state:
 
   return (
     <Dialog title="비교용 게임 원본" onClose={onClose}>
-      <p>스킨이 게임의 어디를 바꿨는지 비교할 때 쓰는 원본입니다. 게임이 업데이트되면 새 버전을 자동으로 준비하고, 예전 버전도 남겨 둡니다.</p>
-      {!info && <p className="muted" role="status">준비하는 중입니다…</p>}
+      <p>스킨이 바꾼 곳을 찾을 때 쓰는 게임 파일입니다. 게임이 업데이트되면 자동으로 새로 준비합니다.</p>
+      {!info && <p className="muted" role="status">준비 중…</p>}
       {info?.error && <p className="err" role="alert">{info.error}</p>}
       {error && <p className="err" role="alert">{error}</p>}
-      {info && ready && info.missing > 0 && <p className="warn">게임 파일 {info.missing}개는 읽지 못해 빠져 있습니다. 앱을 다시 켜면 한 번 더 읽어 봅니다.</p>}
+      {info && ready && info.missing > 0 && <p className="warn">게임 파일 {info.missing}개를 읽지 못했습니다. 앱을 껐다 켜면 다시 읽습니다.</p>}
       {info && info.kept.length > 0 && (
         <ul className="overlaps">
           {info.kept.map(({ version, bytes }) => (
@@ -96,8 +96,8 @@ function OriginalsDialog({ state: { info, prepare, remove }, onClose }: { state:
       {asking !== null && (
         <p className="warn" role="alert">
           {asking === info?.current
-            ? `${asking} 원본을 지울까요? 앱을 다시 켜면 게임에서 읽어 다시 준비합니다.`
-            : `${asking} 원본을 지울까요? 예전 버전이라 지우면 다시 만들 수 없습니다.`}
+            ? `${asking} 원본을 지울까요? 앱을 껐다 켜면 다시 준비합니다.`
+            : `${asking} 원본을 지울까요? 예전 버전이라 다시 만들 수 없습니다.`}
         </p>
       )}
       <div className="actions">

@@ -124,10 +124,54 @@ fn settled_words(lib: Shared, making: Making) -> Reply<Vec<Cells>> {
   with_both(&lib, &making, |l, b| b.settled(l))
 }
 
+fn with_builder<T>(making: &Making, f: impl FnOnce(&mut Builder) -> modcube_skins::Result<T>) -> Reply<T> {
+  f(&mut making.lock().unwrap_or_else(|e| e.into_inner())).map_err(|e| e.to_string())
+}
+
 /// 읽지 못하는 이미지면 빈 내용
 #[tauri::command(async)]
 fn conflict_image(making: Making, file: &str, skin: &str) -> Reply<Response> {
-  making.lock().unwrap_or_else(|e| e.into_inner()).image(file, skin).map(Response::new).map_err(|e| e.to_string())
+  with_builder(&making, |b| b.image(file, skin)).map(Response::new)
+}
+
+#[tauri::command(async)]
+fn add_sound(making: Making, path: PathBuf, from: u32, to: u32) -> Reply<()> {
+  with_builder(&making, |b| b.add_sound(&path, from, to))
+}
+
+#[tauri::command(async)]
+fn place_sound(making: Making, id: &str, from: u32, to: u32) -> Reply<()> {
+  with_builder(&making, |b| b.place_sound(id, from, to))
+}
+
+#[tauri::command(async)]
+fn remove_sound(making: Making, id: &str) -> Reply<()> {
+  with_builder(&making, |b| b.remove_sound(id))
+}
+
+#[tauri::command(async)]
+fn custom_sound(making: Making, id: &str) -> Reply<Response> {
+  with_builder(&making, |b| b.custom_sound(id)).map(Response::new)
+}
+
+#[tauri::command(async)]
+fn set_font(making: Making, path: Option<PathBuf>) -> Reply<()> {
+  with_builder(&making, |b| b.set_font(path.as_deref()))
+}
+
+#[tauri::command(async)]
+fn set_font_targets(making: Making, targets: Vec<String>) -> Reply<()> {
+  with_builder(&making, |b| b.set_font_targets(targets))
+}
+
+#[tauri::command(async)]
+fn custom_font(making: Making) -> Reply<Response> {
+  with_builder(&making, |b| b.custom_font()).map(Response::new)
+}
+
+#[tauri::command(async)]
+fn conflict_asset(making: Making, file: &str, id: &str) -> Reply<Response> {
+  with_builder(&making, |b| b.asset(file, id)).map(Response::new)
 }
 
 #[tauri::command]
@@ -207,6 +251,14 @@ pub fn run() {
       build_mod,
       settled_words,
       conflict_image,
+      add_sound,
+      place_sound,
+      remove_sound,
+      custom_sound,
+      set_font,
+      set_font_targets,
+      custom_font,
+      conflict_asset,
       cancel_build,
       restore_mod,
       prepare_originals,

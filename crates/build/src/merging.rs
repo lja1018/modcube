@@ -75,8 +75,14 @@ impl Merger {
     })
   }
 
+  /// `folder` 아래에서 이름이 `end` 로 끝나는 게임 파일
+  pub fn find(&self, folder: &str, end: &str) -> Option<String> {
+    let pack = self.pack.as_ref()?.lock().unwrap_or_else(|e| e.into_inner());
+    pack.files().find(|f| f.starts_with(folder) && f.ends_with(end)).map(str::to_string)
+  }
+
   /// 게임에 없는 파일이면 None
-  fn original(&self, rel: &str) -> std::result::Result<Option<Vec<u8>>, String> {
+  pub fn original(&self, rel: &str) -> std::result::Result<Option<Vec<u8>>, String> {
     let Some(pack) = &self.pack else { return Err("비교할 게임 원본이 아직 준비되지 않았습니다".into()) };
     let packed = {
       let mut pack = pack.lock().unwrap_or_else(|e| e.into_inner());

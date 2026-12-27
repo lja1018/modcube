@@ -1,4 +1,4 @@
-use crate::{Cells, ImageConflict, PartConflict, Pick, Picks, images, plan::Fnv};
+use crate::{AssetConflict, Cells, ImageConflict, PartConflict, Pick, Picks, assets, images, plan::Fnv};
 use modcube_merge::Cell;
 use modcube_skins::{Error, IoContext, Result, key};
 use serde::{Deserialize, Serialize};
@@ -11,7 +11,7 @@ use std::{
 /// 전에 충돌을 해결한 방법
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Saved {
-  /// 넣을 글자. 이미지와 배치·모델이면 고른 것의 `id`. 고르지 않고 그냥 둔 곳은 None 이고, 그때그때 아래쪽 스킨의 것을 쓴다
+  /// 넣을 글자. 이미지, 배치·모델, 소리·글꼴이면 고른 것의 `id`. 고르지 않고 그냥 둔 곳은 None 이고, 그때그때 아래쪽 스킨의 것을 쓴다
   pub text: Option<String>,
   /// 하나씩 직접 고르거나 쓴 것
   pub hand: bool,
@@ -50,6 +50,10 @@ impl Choices {
     self.known_id(&images::id(conflict))
   }
 
+  pub fn known_asset(&self, conflict: &AssetConflict) -> Option<SavedPick> {
+    self.known_id(&assets::id(conflict))
+  }
+
   pub fn fill_parts(&self, parts: &mut [PartConflict]) {
     let ids = part_ids(parts);
     for (p, id) in parts.iter_mut().zip(ids) {
@@ -81,7 +85,7 @@ impl Choices {
 }
 
 /// 이번에 나온 충돌을 모두, 고르지 않은 곳까지 저장할 모양으로 바꾼다
-pub(crate) fn made(conflicts: &[Cells], images: &[ImageConflict], parts: &[PartConflict], picks: Option<&Picks>) -> BTreeMap<String, Saved> {
+pub(crate) fn made(conflicts: &[Cells], images: &[ImageConflict], parts: &[PartConflict], sounds: &[AssetConflict], picks: Option<&Picks>) -> BTreeMap<String, Saved> {
   let mut all = BTreeMap::new();
   for c in conflicts {
     let picked = picks.and_then(|p| p.files.get(&c.file));
@@ -96,6 +100,10 @@ pub(crate) fn made(conflicts: &[Cells], images: &[ImageConflict], parts: &[PartC
   for c in images {
     let picked = picks.and_then(|p| p.images.get(&c.file));
     all.insert(images::id(c), Saved { text: picked.map(|p| p.id.clone()), hand: picked.is_some_and(|p| p.hand) });
+  }
+  for c in sounds {
+    let picked = picks.and_then(|p| p.assets.get(&c.file));
+    all.insert(assets::id(c), Saved { text: picked.map(|p| p.id.clone()), hand: picked.is_some_and(|p| p.hand) });
   }
   for (c, id) in parts.iter().zip(part_ids(parts)) {
     let picked = picks.and_then(|p| p.parts.get(&c.file)?.get(&c.at));

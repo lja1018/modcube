@@ -1,4 +1,5 @@
-import type { Backend, Candidate, Cells, ImageConflict, ModStatus, Originals, PartConflict, Picture, Review, Skin } from './backend.ts';
+import type { AssetConflict, Backend, Candidate, Cells, Custom, ImageConflict, ModStatus, Originals, PartConflict, Picture, Review, Skin } from './backend.ts';
+import { soundOf } from './runes.ts';
 
 /** 브라우저에서 화면만 볼 때 쓰는 가짜 보관함. 개발 서버에서만 불러온다 */
 const skin = (name: string, enabled: boolean, description: string, files: number, hasImage = false): Skin => ({
@@ -24,6 +25,8 @@ let skins: Skin[] = [
   skin('기둥 낮추기', true, '시야를 가리는 기둥을 낮춥니다', 32),
   skin('기둥 없애기', true, '시야를 가리는 기둥을 없앱니다', 33),
   skin('큰 버튼', true, '난이도 고르는 버튼을 키웁니다', 34),
+  skin('룬 소리 화려하게', true, '1~20번 룬과 21~33번 룬의 소리를 다르게 바꾸고 글꼴도 바꿉니다', 40),
+  skin('룬 소리 조용하게', true, '높은 룬의 소리를 조용하게 바꿉니다', 41),
   skin('빈 스킨', false, '', 0),
 ];
 
@@ -52,7 +55,9 @@ const edit = (name: string, change: Partial<Skin>) => {
   skins = skins.with(at(name), { ...skins[at(name)]!, ...change });
 };
 
-let mod: Pick<ModStatus, 'game' | 'name' | 'canRestore'> = { game: null, name: 'modcube', canRestore: false };
+/** 앱처럼 게임 폴더를 찾은 채로 시작한다. 찾지 못했을 때의 화면은 주소 뒤에 `?nogame` 을 붙여 본다 */
+const found = { path: 'C:\\Program Files (x86)\\Diablo II Resurrected', version: '3.4.95032' };
+let mod: Pick<ModStatus, 'game' | 'name' | 'canRestore'> = { game: location.search === '?nogame' ? null : found, name: 'modcube', canRestore: false };
 let kept: Originals['kept'] = [];
 const originals = (): Originals => ({ current: mod.game && '3.4.95032', missing: 0, kept, error: null });
 let built = '';
@@ -61,7 +66,7 @@ let cancelled = false;
 const solved = new Map<string, { text: string | null; hand: boolean }>();
 const idOf = (file: string, { key, field, original, values }: Cells['cells'][number]) =>
   JSON.stringify([file, key, field, original, [...new Set(values.filter((v) => v !== null))].sort()]);
-const chosen = () => mod.name + JSON.stringify(skins.filter((s) => s.enabled).map((s) => s.name));
+const chosen = () => mod.name + JSON.stringify(skins.filter((s) => s.enabled).map((s) => s.name)) + JSON.stringify(custom);
 
 /** 문구를 바꾸는 가짜 스킨. 이름과 순서는 화면에서 바뀌므로 파일 수로 알아본다 */
 type Kind = 'color' | 'english' | 'short' | 'star' | 'effect' | 'old';
@@ -184,6 +189,53 @@ const partConflicts = (): PartConflict[] => {
   ];
 };
 
+/** 직접 지정한 소리와 글꼴 */
+let custom: Custom = { sounds: [], font: null };
+const SAMPLES = ['맑은 종소리.flac', '커다란 북소리.flac', '아주 긴 이름을 가진 소리 파일이 창에서 어떻게 보이는지 확인하는 예시.flac'];
+const FACES = [{ name: '한글이 모두 있는 글꼴.ttf', hangul: 'all' }, { name: '한글이 일부만 있는 글꼴.ttf', hangul: 'some' }, { name: '영어 글꼴.ttf', hangul: 'none' }] as const;
+let [soundPick, fontPick] = [0, 0];
+const assetOf = new Map<string, AssetConflict['saved']>();
+const assetId = (a: AssetConflict) => JSON.stringify([a.file, a.options.map((o) => o.id).sort()]);
+
+/** 스킨끼리, 스킨과 직접 지정한 것이, 셋이 모두 충돌하는 곳이 나온다 */
+const assetConflicts = (): AssetConflict[] => {
+  const on = skins.filter((s) => s.enabled);
+  const clash = (file: string, rune: number | null, by: Record<number, string | undefined>, own: string | undefined): AssetConflict[] => {
+    const options: AssetConflict['options'] = on.filter((s) => by[s.files]).map((s) => ({ id: by[s.files]!, skins: [s.name], custom: false }));
+    if (own) options.push({ id: own, skins: [], custom: true });
+    if (options.length < 2) return [];
+    const asset: AssetConflict = { file, rune, options, base: options.at(-1)!.id, saved: null };
+    return [{ ...asset, saved: assetOf.get(assetId(asset)) ?? null }];
+  };
+  return [
+    ...RUNES.flatMap((_, n) => clash(`rune${n + 1}`, n + 1, { 40: n < 20 ? '520' : '780', ...(n >= 14 && { 41: '260' }) }, soundOf(custom.sounds, n + 1)?.id)),
+    ...['kodia', 'irisl', 'blizzardglobaltcunicode'].flatMap((f) => clash(f, null, f === 'kodia' ? { 40: 'skin' } : {}, custom.font?.targets.includes(f) ? custom.font.id : undefined)),
+  ];
+};
+
+/** `id` 를 음 높이로 쓰는 짧은 소리 (wav) */
+const beep = (id: string): Blob => {
+  const [rate, pitch] = [22_050, (Number(id.replace(/\D/g, '')) || 440) * 2];
+  const samples = Int16Array.from({ length: rate * 0.6 }, (_, n) => Math.sin((n / rate) * pitch * 2 * Math.PI) * 28_000 * Math.exp((-n / rate) * 4));
+  const head = new DataView(new ArrayBuffer(44));
+  const text = (at: number, t: string) => [...t].forEach((c, n) => head.setUint8(at + n, c.charCodeAt(0)));
+  text(0, 'RIFF');
+  head.setUint32(4, 36 + samples.byteLength, true);
+  text(8, 'WAVEfmt ');
+  head.setUint32(16, 16, true);
+  head.setUint16(20, 1, true);
+  head.setUint16(22, 1, true);
+  head.setUint32(24, rate, true);
+  head.setUint32(28, rate * 2, true);
+  head.setUint16(32, 2, true);
+  head.setUint16(34, 16, true);
+  text(36, 'data');
+  head.setUint32(40, samples.byteLength, true);
+  return new Blob([head, samples], { type: 'audio/wav' });
+};
+/** 글꼴 파일을 저장소에 넣지 않으려고 컴퓨터에 있는 것을 쓴다 */
+const face = (id: string) => (id === 'skin' ? 'local("AppleMyungjo"), local("Batang")' : 'local("Apple SD Gothic Neo Bold"), local("AppleSDGothicNeo-Bold"), local("Malgun Gothic Bold")');
+
 const imports = new Map<number, Candidate[]>();
 let nextId = 1;
 
@@ -244,7 +296,7 @@ export const demoBackend: Backend = {
     return choices.map((c) => c.name);
   },
   cancel: async (id) => void imports.delete(id),
-  modStatus: async () => ({ ...mod, state: !mod.game || !built ? 'none' : built === chosen() ? 'current' : 'stale', risky: [] }),
+  modStatus: async () => ({ ...mod, state: !mod.game || !built ? 'none' : built === chosen() ? 'current' : 'stale', risky: [], custom }),
   async chooseGame(path) {
     mod = { ...mod, game: { path, version: '3.4.95032' } };
   },
@@ -259,7 +311,8 @@ export const demoBackend: Backend = {
     const { conflicts } = words();
     const images = imageConflicts();
     const parts = partConflicts();
-    if (!picks && conflicts.length + images.length + parts.length > 0) {
+    const assets = assetConflicts();
+    if (!picks && conflicts.length + images.length + parts.length + assets.length > 0) {
       const saved: Review['saved'] = {};
       for (const { file, cells } of conflicts) {
         saved[file] = {};
@@ -268,7 +321,7 @@ export const demoBackend: Backend = {
           if (old) saved[file]![n] = old;
         });
       }
-      return { conflicts: { fingerprint: chosen(), files: conflicts, saved, images, parts } };
+      return { conflicts: { fingerprint: chosen(), files: conflicts, saved, images, parts, assets } };
     }
     for (let done = 0; done <= 551; done += 19) {
       onProgress(done, 551);
@@ -278,11 +331,12 @@ export const demoBackend: Backend = {
     for (const { file, cells } of conflicts) cells.forEach((c, n) => solved.set(idOf(file, c), picks?.files[file]?.[n] ?? { text: null, hand: false }));
     for (const i of images) imageOf.set(imageId(i), picks?.images[i.file] ?? { id: null, hand: false });
     for (const p of parts) partOf.set(partId(p), picks?.parts[p.file]?.[p.at] ?? { id: null, hand: false });
+    for (const a of assets) assetOf.set(assetId(a), picks?.assets[a.file] ?? { id: null, hand: false });
     mod = { ...mod, canRestore: built !== '' };
     const newName = built === '';
     built = chosen();
     const count = conflicts.reduce((n, f) => n + f.cells.length, parts.length);
-    return { built: { skins: 3, files: 551, overlapped: 0, merged: 3, conflicts: count, images: images.length, unmerged: [], millis: 640, newName, keptAs: null } };
+    return { built: { skins: 3, files: 551, overlapped: 0, merged: 3, conflicts: count, images: images.length, assets: assets.length, unmerged: [], millis: 640, newName, keptAs: null } };
   },
   async cancelBuild() {
     cancelled = true;
@@ -296,8 +350,28 @@ export const demoBackend: Backend = {
     kept = kept.filter((k) => k.version !== version);
     return originals();
   },
+  async addSound(path, from, to) {
+    custom = { ...custom, sounds: [...custom.sounds, { id: `own-${300 + nextId++ * 110}`, name: path, from, to }] };
+  },
+  async placeSound(id, from, to) {
+    custom = { ...custom, sounds: custom.sounds.map((s) => (s.id === id ? { ...s, from, to } : s)) };
+  },
+  async removeSound(id) {
+    custom = { ...custom, sounds: custom.sounds.filter((s) => s.id !== id) };
+  },
+  customSound: async (id) => beep(id),
+  async setFont(path) {
+    const got = FACES.find((f) => f.name === path);
+    custom = { ...custom, font: got ? { id: `own-${got.name}`, ...got, targets: custom.font?.targets ?? ['kodia'] } : null };
+  },
+  async setFontTargets(targets) {
+    if (custom.font) custom = { ...custom, font: { ...custom.font, targets } };
+  },
+  customFont: async () => face('own'),
+  assetSound: async (_, id) => beep(id),
+  assetFont: async (_, id) => face(id),
   copy: (text) => navigator.clipboard.writeText(text),
   restoreMod: async () => void (built = '이전'),
-  pick: async (what) => (what === 'game' ? ['C:\\Program Files (x86)\\Diablo II Resurrected'] : what === 'archive' ? ['스킨 하나.mpq', '파일만 든 스킨.zip', '깨진 것.rar'] : what === 'folder' ? ['여러 버전'] : ['그림.png']),
+  pick: async (what) => (what === 'sound' ? [SAMPLES[soundPick++ % SAMPLES.length]!] : what === 'font' ? [FACES[fontPick++ % FACES.length]!.name] : what === 'game' ? ['C:\\Program Files (x86)\\Diablo II Resurrected'] : what === 'archive' ? ['스킨 하나.mpq', '파일만 든 스킨.zip', '깨진 것.rar'] : what === 'folder' ? ['여러 버전'] : ['그림.png']),
   onDrop: () => () => {},
 };

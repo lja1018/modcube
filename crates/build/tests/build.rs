@@ -1,4 +1,4 @@
-use modcube_build::{Builder, Built, IdPick, Made, Pick, Picks, Review, Saved, State};
+use modcube_build::{Builder, Built, Hangul, IdPick, Made, Pick, Picks, Review, Saved, State};
 use modcube_skins::{Choice, Library, Result};
 use std::{
   fs,
@@ -499,8 +499,195 @@ fn asks_about_parts_and_remembers_them() {
   assert_eq!(b.read(CHEST), format!(r#"{root},{{"id":4,"name":"vfx","v":4}}]}}"#));
 }
 
+const MISC: &str = "global/excel/misc.txt";
+const SOUNDS: &str = "global/excel/sounds.txt";
+
+/// 룬 33개의 드랍 소리. `drop` 은 룬마다의 소리 이름
+fn misc(drop: impl Fn(u32) -> String) -> String {
+  let rows: String = (1..=33).map(|n| format!("룬{n}\tr{n:02}\t{}\t1\r\n", drop(n))).collect();
+  format!("name\tcode\tdropsound\tcost\r\n물약\thp1\titem_potion\t5\r\n{rows}")
+}
+
+fn sounds(more: &str) -> String {
+  format!("Sound\t*Index\tRedirect\tFileName\tVolume Min\r\nitem_rune\t0\titem_rune_hd\titem\\rune.flac\t200\r\nitem_rune_hd\t1\t\titem\\item_rune_hd.flac\t210\r\n{more}")
+}
+
+fn put_tables(b: &Bench) {
+  let (m, s) = (misc(|_| "item_rune".into()), sounds(""));
+  put_originals(b, &[(MISC, Some(m.as_bytes())), (SOUNDS, Some(s.as_bytes())), ("global/excel/base/misc.txt", Some(m.as_bytes())), ("global/excel/base/sounds.txt", Some(s.as_bytes()))]);
+}
+
+/// 룬마다 다른 소리 이름을 쓰는 스킨. 21번부터는 다른 소리다
+fn add_rune_skin(b: &mut Bench, name: &str) {
+  let row = |n: u32| format!("own{n}\t{}\town{n}_hd\titem\\own{n}.flac\t90\r\nown{n}_hd\t{}\t\titem\\own{n}_hd.flac\t91\r\n", n * 2, n * 2 + 1);
+  let mut files = vec![(MISC.to_string(), misc(|n| format!("own{n}"))), (SOUNDS.into(), sounds(&(1..=33).map(row).collect::<String>()))];
+  for n in 1..=33 {
+    let body = if n < 21 { "fLaC낮은" } else { "fLaC높은" };
+    files.extend([(format!("global/sfx/item/own{n}.flac"), body.into()), (format!("hd/global/sfx/item/own{n}_hd.flac"), body.into())]);
+  }
+  b.add(name, &files.iter().map(|(r, t)| (r.as_str(), t.as_str())).collect::<Vec<_>>());
+}
+
+fn file(b: &Bench, name: &str, body: &[u8]) -> PathBuf {
+  let p = b.dir.path().join(name);
+  fs::write(&p, body).unwrap();
+  p
+}
+
+/// 모드에서 이 룬이 떨어질 때 나는 소리. (고해상도 파일의 내용, 음량)
+fn heard(b: &Bench, folder: &str, rune: u32) -> (String, String) {
+  let find = |rel: &str, col: usize, value: &str| {
+    let t = b.read(&format!("{folder}{rel}"));
+    let row = t.split("\r\n").find(|l| l.split('\t').nth(col) == Some(value)).unwrap_or_else(|| panic!("{value}"));
+    row.split('\t').map(str::to_string).collect::<Vec<_>>()
+  };
+  let low = find("sounds.txt", 0, &find("misc.txt", 1, &format!("r{rune:02}"))[2]);
+  let high = find("sounds.txt", 0, &low[2]);
+  let path = b.mods().join("modcube/modcube.mpq/data/hd/global/sfx").join(high[3].replace('\\', "/"));
+  (fs::read_to_string(path).unwrap_or("게임 소리".into()), high[4].clone())
+}
+
+fn pick_assets(r: &Review, wanted: impl Fn(&modcube_build::AssetConflict) -> Option<String>) -> Picks {
+  let assets = r.assets.iter().filter_map(|a| Some((a.file.clone(), IdPick { id: wanted(a)?, hand: true }))).collect();
+  Picks { fingerprint: r.fingerprint.clone(), assets, ..Picks::default() }
+}
+
+#[test]
+fn puts_the_chosen_sound_on_only_the_chosen_runes() {
+  let mut b = setup();
+  b.add("가", &[("hd/a", "1")]);
+  let (one, two) = (file(&b, "하나.flac", b"fLaC1"), file(&b, "둘.flac", b"fLaC2"));
+  b.builder.add_sound(&one, 1, 33).unwrap();
+  b.builder.add_sound(&two, 21, 25).unwrap();
+  assert!(b.make(None).unwrap_err().to_string().contains("게임 원본"));
+  put_tables(&b);
+  let id = b.builder.status(&b.lib).unwrap().custom.sounds[0].id.clone();
+  b.builder.place_sound(&id, 15, 33).unwrap();
+  let r = built(b.make(None).unwrap());
+  assert_eq!((r.files, r.assets, r.overlapped), (1 + 4 + 4, 0, 0));
+  for folder in ["global/excel/", "global/excel/base/"] {
+    let at = |n| heard(&b, folder, n).0;
+    assert_eq!([at(14), at(15), at(21), at(25), at(26), at(33)], ["게임 소리", "fLaC1", "fLaC2", "fLaC2", "fLaC1", "fLaC1"]);
+  }
+  assert_eq!(heard(&b, "global/excel/", 15).1, "210", "음량은 게임이 쓰던 값을 따른다");
+  // 원래 있던 줄은 드랍 소리 칸 말고는 그대로이고, 새 줄은 맨 뒤에 붙는다
+  assert!(b.read(SOUNDS).starts_with(&sounds("")) && b.read(SOUNDS).contains("modcube_rune15\t2\tmodcube_rune15_hd\titem\\modcube_rune15.flac\t200\r\n"));
+  assert_eq!(b.read(MISC), misc(|n| match n { 21..=25 => "modcube_rune21".into(), 15.. => "modcube_rune15".into(), _ => "item_rune".into() }));
+  assert_eq!(b.state(), State::Current);
+  b.builder.remove_sound(&id).unwrap();
+  assert_eq!(b.state(), State::Stale);
+}
+
+#[test]
+fn asks_which_rune_sound_to_use() {
+  let mut b = setup();
+  put_tables(&b);
+  add_rune_skin(&mut b, "위");
+  assert_eq!(built(b.make(None).unwrap()).assets, 0, "하나뿐이면 묻지 않는다");
+  assert_eq!(heard(&b, "global/excel/", 21), ("fLaC높은".into(), "91".into()));
+  b.add("아래", &[("hd/global/sfx/item/item_rune_hd.flac", "fLaC조용")]);
+  b.builder.add_sound(&file(&b, "내것.flac", b"fLaC\xeb\x82\xb4"), 30, 33).unwrap();
+
+  let r = b.review();
+  assert_eq!((r.assets.len(), r.assets[0].rune, r.assets[0].options.len(), r.assets[32].options.len()), (33, Some(1), 2, 3));
+  let last = &r.assets[32];
+  assert_eq!((last.options[2].custom, last.base == last.options[2].id, &last.saved), (true, true, &None));
+  assert_eq!(b.builder.asset("rune33", &last.options[0].id).unwrap(), "fLaC높은".as_bytes());
+  assert!(b.builder.asset("rune33", "없음").is_err());
+
+  // 1~20번은 위, 33번은 아래, 나머지는 고르지 않는다
+  let picks = pick_assets(&r, |a| match a.rune? { 1..=20 => Some(a.options[0].id.clone()), 33 => Some(a.options[1].id.clone()), _ => None });
+  assert_eq!(built(b.make(Some(&picks)).unwrap()).assets, 33);
+  let at = |b: &Bench, n| heard(b, "global/excel/", n).0;
+  assert_eq!([at(&b, 1), at(&b, 20), at(&b, 21), at(&b, 30), at(&b, 33)], ["fLaC낮은", "fLaC낮은", "fLaC조용", "fLaC내", "fLaC조용"]);
+  assert_eq!(b.state(), State::Current);
+
+  // 순서를 바꿔도 전에 고른 것을 기억한다. 그냥 둔 곳은 아래쪽 스킨을 따른다
+  b.lib.move_to("아래", 0).unwrap();
+  assert_eq!(b.state(), State::Stale);
+  let r = b.review();
+  let saved = |n: usize| r.assets[n].saved.clone().unwrap();
+  assert_eq!((saved(0).id.as_ref(), saved(20).id, saved(32).hand), (Some(&r.assets[0].options[1].id), None, true));
+  let gone = pick_assets(&r, |_| Some("없음".into()));
+  assert!(b.make(Some(&gone)).unwrap_err().to_string().contains("바뀌었습니다"));
+}
+
+#[test]
+fn keeps_a_skins_rune_sounds_when_a_lower_skin_replaces_the_table() {
+  let mut b = setup();
+  put_tables(&b);
+  add_rune_skin(&mut b, "위");
+  let other = misc(|_| "item_rune".into()).replace("item_potion\t5", "item_potion\t9");
+  b.add("아래", &[(MISC, &other)]);
+  assert_eq!(built(b.make(None).unwrap()).assets, 0);
+  assert_eq!((heard(&b, "global/excel/", 1).0, heard(&b, "global/excel/", 33)), ("fLaC낮은".into(), ("fLaC높은".into(), "91".into())));
+  assert!(b.read(MISC).contains("item_potion\t9"));
+}
+
+/// 글자 범위 하나만 든 가장 작은 ttf
+fn ttf(from: u16, to: u16) -> Vec<u8> {
+  let mut f = vec![0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+  f.extend(b"cmap\0\0\0\0\0\0\0\x1c\0\0\0\x24");
+  f.extend([0, 0, 0, 1, 0, 3, 0, 1, 0, 0, 0, 12]);
+  f.extend([0, 4, 0, 24, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0]);
+  for v in [to, 0, from, 0, 0] {
+    f.extend(v.to_be_bytes());
+  }
+  f
+}
+
+#[test]
+fn asks_which_font_to_use() {
+  const KODIA: &str = "hd/ui/fonts/kodia.ttf";
+  let mut b = setup();
+  b.add("위", &[(KODIA, "글꼴1")]);
+  b.add("아래", &[("HD/ui/fonts/Kodia.ttf", "글꼴1")]);
+  assert_eq!(built(b.make(None).unwrap()).assets, 0, "내용이 같으면 묻지 않는다");
+  assert!(b.builder.set_font(Some(&file(&b, "가짜.ttf", b"OTTO"))).is_err());
+  let font = ttf(0xAC00, 0xD7A3);
+  b.builder.set_font(Some(&file(&b, "내 글꼴.ttf", &font))).unwrap();
+  b.builder.set_font_targets(vec!["kodia".into(), "irisl".into()]).unwrap();
+  assert!(b.builder.set_font_targets(vec![]).is_err() && b.builder.set_font_targets(vec!["../x".into()]).is_err());
+  assert_eq!(b.state(), State::Stale);
+
+  let r = b.review();
+  assert_eq!((r.assets.len(), r.assets[0].file.as_str(), r.assets[0].rune, r.assets[0].options[0].skins.len()), (1, "kodia", None, 2));
+  assert_eq!(b.builder.asset("kodia", &r.assets[0].base).unwrap(), font);
+  let made = built(b.make(Some(&pick_assets(&r, |a| Some(a.options[0].id.clone())))).unwrap());
+  assert_eq!((made.assets, made.overlapped, made.files), (1, 0, 2));
+  let data = b.mods().join("modcube/modcube.mpq/data/hd/ui/fonts");
+  assert_eq!((b.read(KODIA), fs::read(data.join("irisl.ttf")).unwrap() == font), ("글꼴1".into(), true));
+}
+
+#[test]
+fn keeps_its_own_copy_of_the_chosen_files() {
+  let mut b = setup();
+  assert!(b.builder.add_sound(&file(&b, "가짜.flac", b"RIFF"), 1, 33).unwrap_err().to_string().contains("flac"));
+  assert!(b.builder.add_sound(&file(&b, "소리.flac", b"fLaC1"), 5, 4).is_err());
+  let from = file(&b, "소리.flac", b"fLaC1");
+  b.builder.add_sound(&from, 1, 5).unwrap();
+  b.builder.add_sound(&from, 7, 9).unwrap();
+  fs::remove_file(from).unwrap();
+  for (range, hangul) in [((0xAC00, 0xD7A3), Hangul::All), ((0xAC00, 0xB000), Hangul::Some), ((0x41, 0x5A), Hangul::None)] {
+    let f = file(&b, "글꼴.ttf", &ttf(range.0, range.1));
+    b.builder.set_font(Some(&f)).unwrap();
+    assert_eq!(b.builder.status(&b.lib).unwrap().custom.font.unwrap().hangul, hangul);
+  }
+  let root = b.dir.path().join("lib");
+  b.builder = Builder::open(&root);
+  let custom = b.builder.status(&b.lib).unwrap().custom;
+  assert_eq!((custom.sounds[0].name.as_str(), custom.sounds[1].from, custom.font.unwrap().name.as_str()), ("소리.flac", 7, "글꼴.ttf"));
+  let kept = || fs::read_dir(root.join("custom")).unwrap().count();
+  assert_eq!(kept(), 2, "안 쓰는 글꼴은 지운다");
+  b.builder.remove_sound(&custom.sounds[0].id).unwrap();
+  assert_eq!(b.builder.custom_sound(&custom.sounds[1].id).unwrap(), b"fLaC1");
+  b.builder.remove_sound(&custom.sounds[1].id).unwrap();
+  b.builder.set_font(None).unwrap();
+  assert_eq!(kept(), 0);
+}
+
 /// 실제 스킨으로 시간을 잰다. 게임의 `strings` 폴더를 MODCUBE_STRINGS 로, 원본의 `data` 폴더를 MODCUBE_ORIGINALS 로 주면 합치는 시간까지 잰다.
-/// 스킨이 여러 파일이면 PATH 처럼 이어 쓴다. MODCUBE_KEEP 을 주면 만든 모드를 지우지 않는다:
+/// 스킨이 여러 파일이면 PATH 처럼 이어 쓴다. MODCUBE_SOUND 로 flac 을 주면 21번부터의 룬에 지정한다. MODCUBE_KEEP 을 주면 만든 모드를 지우지 않는다:
 /// MODCUBE_REAL=<폴더> cargo test --release -p modcube-build -- --ignored --nocapture
 #[test]
 #[ignore = "실제 스킨이 필요하다"]
@@ -528,6 +715,9 @@ fn builds_real_skins() {
     let names: Vec<_> = (0..150_000).map(|n| format!("hd/items/armor/some_folder/file_{n}.model")).collect();
     let kept = files.iter().map(|(rel, body)| (rel.as_str(), Some(body.as_slice())));
     put_originals(&b, &kept.chain(names.iter().map(|n| (n.as_str(), None))).collect::<Vec<_>>());
+  }
+  if let Some(path) = std::env::var_os("MODCUBE_SOUND") {
+    b.builder.add_sound(Path::new(&path), 21, 33).unwrap();
   }
   for _ in 0..3 {
     let r = b.build().unwrap();

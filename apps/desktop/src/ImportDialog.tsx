@@ -7,8 +7,8 @@ import { isPlaced, Places } from './Places.tsx';
 
 const PROBLEM: Record<Problem, string> = {
   empty: '이름을 입력해 주세요',
-  twice: '위아래에 같은 이름이 또 있습니다. 서로 다른 이름을 써 주세요',
-  exists: '이미 같은 이름의 스킨이 있습니다. 이름을 바꾸거나 아래를 체크해 주세요',
+  twice: '이름이 겹칩니다. 다르게 적어 주세요',
+  exists: '이미 있는 이름입니다. 이름을 바꾸거나 아래를 체크해 주세요',
 };
 
 export function ImportDialog({ inspection, existing, onImport, onCancel }: {
@@ -55,7 +55,7 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
       >
         <p className="muted">
           {source}
-          {many && ' 안에 스킨이 여러 개 들어 있습니다. 추가할 스킨을 골라 주세요.'}
+          {many && ' 에 스킨이 여러 개 있습니다. 추가할 것을 골라 주세요.'}
         </p>
         {many && (
           <div className="bar">
@@ -104,8 +104,8 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
                   {problem && <small className="err">{PROBLEM[problem]}</small>}
                   {r.picked && have.has(nameKey(r.name)) && (
                     <label className="replace">
-                      <input type="checkbox" checked={r.replace} onChange={(e) => edit(i, { replace: e.target.checked })} /> 기존 스킨을 지우고
-                      이걸로 바꾸기 (기존 스킨은 휴지통으로 갑니다)
+                      <input type="checkbox" checked={r.replace} onChange={(e) => edit(i, { replace: e.target.checked })} /> 기존 스킨을
+                      휴지통에 버리고 바꾸기
                     </label>
                   )}
                 </div>
@@ -118,10 +118,10 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
             c.loose.length > 0 &&
             rows[i]!.picked && <Places key={i} loose={c.loose} placing={rows[i]!.placing} resolved={placed[i]!} onChange={(placing) => edit(i, { placing })} />,
         )}
-        {stray > 0 && <p className="warn">스킨 폴더 밖에 따로 들어 있는 파일 {stray}개는 넣지 않습니다.</p>}
+        {stray > 0 && <p className="warn">스킨 폴더 밖에 있는 파일 {stray}개는 뺍니다.</p>}
         {skipped.length > 0 && (
           <details className="skipped">
-            <summary className="warn">파일 {lost}개를 꺼내지 못해 빼고 추가합니다. 눌러서 보기</summary>
+            <summary className="warn">꺼내지 못한 파일 {lost}개는 뺍니다. 목록 보기</summary>
             <ul>
               {skipped.map((s) => (
                 <li key={s.name}>
@@ -133,7 +133,7 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
         )}
         {error && <p className="err" role="alert">{error}</p>}
         <div className="actions">
-          <span className="muted">새 스킨은 목록 맨 아래에 추가되고 바로 켜집니다</span>
+          <span className="muted">목록 맨 아래에 켜진 채로 추가됩니다</span>
           <button type="button" disabled={busy} onClick={onCancel}>
             취소
           </button>

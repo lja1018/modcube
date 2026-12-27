@@ -58,7 +58,7 @@ export function ImageConflicts({ images, order, history, setHistory, active, bus
   const all = (some: ImageConflict[], skin: string) => {
     const { choices: next, matched, kept } = chooseImages(some, choices, skin);
     if ([...next].some(([f, c]) => choices.get(f)?.id !== c.id)) setHistory([...history, next]);
-    setNote(`이미지 ${matched}개를 '${skin}' 스킨 것으로 골랐습니다.${kept > 0 ? ` 직접 고른 ${kept}개는 그대로 뒀습니다.` : ''}`);
+    setNote(`이미지 ${matched}개를 '${skin}' 스킨 것으로 바꿨습니다.${kept > 0 ? ` 하나씩 고른 ${kept}개는 그대로입니다.` : ''}`);
     list.current?.focus();
   };
   const undo = () => {
@@ -67,7 +67,7 @@ export function ImageConflicts({ images, order, history, setHistory, active, bus
   };
   const reset = () => {
     setHistory([...history, NONE]);
-    setNote('고른 것을 모두 지웠습니다. 되돌리기를 누르면 다시 돌아옵니다.');
+    setNote('모두 처음으로 돌렸습니다.');
     list.current?.focus();
   };
 
@@ -81,9 +81,9 @@ export function ImageConflicts({ images, order, history, setHistory, active, bus
 
   return (
     <div className="tab" hidden={!active}>
-      {mixed && <p><b>새 충돌 {fresh}개를 확인해 주세요.</b> 전에 해결한 충돌 {images.length - fresh}개는 그대로 채워 두었습니다.</p>}
+      {mixed && <p><b>새 충돌 {fresh}개를 골라 주세요.</b> 나머지 {images.length - fresh}개는 전에 고른 대로 두었습니다.</p>}
       <p className="muted">
-        여러 스킨이 같은 이미지를 다르게 바꿨습니다. 어느 스킨 것을 쓸지 고르세요. 고르지 않으면 목록에서 더 아래에 있는 스킨 것을 씁니다. 고른 것은 모드를 만들 때 저장되어 다음에도 그대로 씁니다.
+        어느 이미지를 쓸지 고르세요. 고르지 않으면 아래쪽 스킨 것을 씁니다.
       </p>
       <div className="filters">
         <input ref={find} type="search" className="name" aria-label="찾기" placeholder="이미지나 스킨 이름 찾기" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -97,7 +97,7 @@ export function ImageConflicts({ images, order, history, setHistory, active, bus
         {folders.map(({ folder, images: some }) => (
           <section key={folder}>
             <h3 title={folder}>
-              {place(folder)} <span className="muted">충돌 {some.length}개 · 모두 이 스킨 것으로</span>
+              {place(folder)} <span className="muted">{some.length}개 한꺼번에 고르기</span>
               {imageSkins(some, order).map((s) => <button key={s} type="button" title={s} disabled={busy} onClick={() => all(some, s)}>{s}</button>)}
             </h3>
             {some.map((i) => (
@@ -163,7 +163,7 @@ function Shown({ image, option, load, whole }: { image: ImageConflict; option: I
   }, [got, whole]);
   return (
     <div className="picture">
-      {got === null ? <span>미리 볼 수 없는 이미지입니다<br />{nameOf(image.file)} · {kb(option.bytes)}</span> : <canvas ref={canvas} />}
+      {got === null ? <span>미리 볼 수 없습니다<br />{nameOf(image.file)} · {kb(option.bytes)}</span> : <canvas ref={canvas} />}
     </div>
   );
 }

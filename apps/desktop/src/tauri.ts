@@ -7,6 +7,8 @@ import type { Backend } from './backend.ts';
 const FILTERS = {
   archive: [{ name: 'zip, mpq 파일', extensions: ['zip', 'mpq'] }],
   picture: [{ name: '그림', extensions: ['png', 'jpg', 'jpeg', 'jfif', 'gif', 'webp', 'bmp'] }],
+  sound: [{ name: 'flac 소리', extensions: ['flac'] }],
+  font: [{ name: 'ttf 글꼴', extensions: ['ttf'] }],
 };
 
 export const tauriBackend: Backend = {
@@ -39,6 +41,15 @@ export const tauriBackend: Backend = {
   restoreMod: () => invoke('restore_mod'),
   prepareOriginals: () => invoke('prepare_originals'),
   deleteOriginal: (version) => invoke('delete_original', { version }),
+  addSound: (path, from, to) => invoke('add_sound', { path, from, to }),
+  placeSound: (id, from, to) => invoke('place_sound', { id, from, to }),
+  removeSound: (id) => invoke('remove_sound', { id }),
+  customSound: async (id) => new Blob([await invoke<ArrayBuffer>('custom_sound', { id })], { type: 'audio/flac' }),
+  setFont: (path) => invoke('set_font', { path }),
+  setFontTargets: (targets) => invoke('set_font_targets', { targets }),
+  customFont: () => invoke<ArrayBuffer>('custom_font'),
+  assetSound: async (file, id) => new Blob([await invoke<ArrayBuffer>('conflict_asset', { file, id })], { type: 'audio/flac' }),
+  assetFont: (file, id) => invoke<ArrayBuffer>('conflict_asset', { file, id }),
   copy: (text) => writeText(text),
 
   async pick(what) {

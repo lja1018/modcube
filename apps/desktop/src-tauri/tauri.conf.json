@@ -13,7 +13,7 @@
   "app": {
     "windows": [{ "title": "모드큐브", "width": 1100, "height": 800, "minWidth": 760, "minHeight": 480 }],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; img-src 'self' blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
     }
   },
   "bundle": {

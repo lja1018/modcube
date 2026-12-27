@@ -5,7 +5,7 @@ D2R(디아블로 2 레저렉션) 스킨 여러 개를 합쳐 모드 하나로 �
 ## 구조
 
 - `crates/skins` — Rust. 스킨 보관함: 추가, 순서, 켜기, 이름·설명, 삭제. 화면 없이 시험한다
-- `crates/build` — Rust. 켠 스킨으로 `<게임>/mods/<이름>` 에 모드를 만든다. 작업은 `mods/.modcube` 안에서 하고 다 되면 이름만 바꿔 넣는다. 다른 곳에서 만든 모드는 지우지 않는다
+- `crates/build` — Rust. 켠 스킨으로 `<게임>/mods/<이름>` 에 모드를 만든다. 작업은 `mods/.modcube` 안에서 하고 다 되면 이름만 바꿔 넣는다. 다른 곳에서 만든 모드는 지우지 않는다. 직접 지정한 룬 드랍 소리와 글꼴도 여기서 보관하고 넣는다
 - `crates/game` — Rust. 설치된 게임: 폴더 찾기, 게임 파일(CASC) 읽기, 비교용 원본을 게임 버전마다 보관. 게임 폴더에는 아무것도 쓰지 않는다
 - `crates/merge` — Rust. 여러 스킨이 고친 같은 파일을 게임 원본과 비교해 합친다. 내용만 받고 파일은 건드리지 않는다. 지금은 문자열(`local/lng/strings`, `strings-legacy`)과 화면 배치·`hd` 의 JSON(`global/ui/layouts`, `hd`)
 - `apps/desktop` — 화면(Vite + React)과 Tauri 셸(`src-tauri`). 셸은 화면과 Rust 크레이트를 이어 주기만 한다

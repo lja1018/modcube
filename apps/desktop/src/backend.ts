@@ -1,3 +1,5 @@
+import type { FontData } from './preview.tsx';
+
 /** 화면이 쓰는 파일 처리. 앱에서는 Tauri(`tauri.ts`), 브라우저 개발에서는 가짜 자료(`demo.ts`)가 들어온다 */
 export interface Backend {
   list(): Promise<Skin[]>;
@@ -27,9 +29,21 @@ export interface Backend {
   /** 지금 게임 버전의 비교용 원본이 없으면 만든다. 다른 일과 같이 해도 된다 */
   prepareOriginals(): Promise<Originals>;
   deleteOriginal(version: string): Promise<Originals>;
+  /** 룬 드랍 소리를 직접 지정한다. 파일은 복사해 두고, `from` 번부터 `to` 번까지의 룬에 쓴다 */
+  addSound(path: string, from: number, to: number): Promise<void>;
+  placeSound(id: string, from: number, to: number): Promise<void>;
+  removeSound(id: string): Promise<void>;
+  customSound(id: string): Promise<Blob>;
+  /** 게임 글꼴을 직접 지정한다. null 이면 뺀다 */
+  setFont(path: string | null): Promise<void>;
+  setFontTargets(targets: string[]): Promise<void>;
+  customFont(): Promise<FontData>;
+  /** 충돌한 소리와 글꼴. `AssetConflict.file` 과 `options` 의 `id` 로 찾는다 */
+  assetSound(file: string, id: string): Promise<Blob>;
+  assetFont(file: string, id: string): Promise<FontData>;
   copy(text: string): Promise<void>;
   /** 고르지 않고 닫으면 빈 목록 */
-  pick(what: 'archive' | 'folder' | 'picture' | 'game'): Promise<string[]>;
+  pick(what: 'archive' | 'folder' | 'picture' | 'game' | 'sound' | 'font'): Promise<string[]>;
   /** 창에 끌어다 놓은 파일. 돌려준 함수를 부르면 그만 듣는다 */
   onDrop(on: { hover(over: boolean): void; drop(paths: string[]): void }): () => void;
 }
@@ -80,6 +94,23 @@ export interface ModStatus {
   canRestore: boolean;
   /** 캐릭터에 영향을 줄 수 있는 켜진 스킨 */
   risky: string[];
+  custom: Custom;
+}
+
+/** 스킨과 상관없이 직접 지정한 것 */
+export interface Custom {
+  /** 범위가 겹치면 뒤의 것을 쓴다 */
+  sounds: CustomSound[];
+  /** `targets` 는 바꿀 게임 글꼴 이름, `hangul` 은 한글이 모두 / 일부만 / 하나도 안 들어 있는지 */
+  font: { id: string; name: string; targets: string[]; hangul: 'all' | 'some' | 'none' } | null;
+}
+
+export interface CustomSound {
+  id: string;
+  /** 고른 파일 이름 */
+  name: string;
+  from: number;
+  to: number;
 }
 
 export interface Originals {
@@ -104,6 +135,8 @@ export interface Built {
   conflicts: number;
   /** 여러 스킨이 다르게 바꿔 하나를 골라 넣은 이미지 */
   images: number;
+  /** 여러 개 중에 하나를 골라 넣은 룬 소리와 글꼴 */
+  assets: number;
   /** 합치지 못한 파일. 이유가 같은 것끼리 모여 있다 */
   unmerged: { reason: string; files: string[] }[];
   millis: number;
@@ -122,6 +155,21 @@ export interface Review {
   saved: Record<string, Record<number, { text: string | null; hand: boolean }>>;
   images: ImageConflict[];
   parts: PartConflict[];
+  assets: AssetConflict[];
+}
+
+/** 룬 하나의 소리나 게임 글꼴 하나를 바꾸는 것이 여러 개인 곳 */
+export interface AssetConflict {
+  /** 이 충돌의 이름. 글꼴이면 게임 글꼴 이름이다 */
+  file: string;
+  /** 몇 번 룬의 소리인지. 글꼴이면 null */
+  rune: number | null;
+  /** 목록 순서대로 스킨들의 것, 직접 지정한 것의 순서. 내용이 같으면 하나로 묶는다 */
+  options: { id: string; skins: string[]; custom: boolean }[];
+  /** 고르지 않으면 들어가는 것. 직접 지정한 것이고, 없으면 가장 아래쪽 스킨의 것이다 */
+  base: string;
+  /** 전에 해결한 방법. 새 충돌이면 null 이고, 그냥 둔 곳은 `id` 가 null */
+  saved: { id: string | null; hand: boolean } | null;
 }
 
 /** 레이아웃이나 `hd` 의 JSON 에서 여러 스킨이 다르게 바꾼 곳 하나 */
@@ -184,6 +232,8 @@ export interface Picks {
   images: Record<string, { id: string; hand: boolean }>;
   /** `PartConflict.file` → `PartConflict.at` → 고른 `options` 의 `id` */
   parts: Record<string, Record<number, { id: string; hand: boolean }>>;
+  /** `AssetConflict.file` → 고른 `options` 의 `id` */
+  assets: Record<string, { id: string; hand: boolean }>;
 }
 
 export interface Choice {
