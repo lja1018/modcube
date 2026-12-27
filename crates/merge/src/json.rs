@@ -1,4 +1,4 @@
-//! 문자열 파일 읽기. 게임이 받아 주는 `//` 주석과 남는 쉼표도 읽고, 값이 원문의 어디에 있는지 함께 적어 둔다.
+//! 문자열 파일 읽기. 어떤 모양이든 읽는 것은 `tree.rs` 다. 게임이 받아 주는 `//` 주석과 남는 쉼표도 읽고, 값이 원문의 어디에 있는지 함께 적어 둔다.
 
 use std::{borrow::Cow, ops::Range};
 
@@ -28,28 +28,37 @@ pub(crate) struct Table<'a> {
   pub entries: Vec<Entry<'a>>,
 }
 
-struct Reader<'a> {
-  text: &'a str,
-  at: usize,
+pub(crate) struct Reader<'a> {
+  pub text: &'a str,
+  pub at: usize,
 }
 
 /// 읽지 못하면 몇 번째 줄에서 막혔는지 돌려준다
 pub(crate) fn read(text: &str) -> Result<Table<'_>, usize> {
-  let mut r = Reader { text, at: if text.starts_with('\u{feff}') { 3 } else { 0 } };
-  r.table().ok_or_else(|| text.as_bytes()[..r.at].iter().filter(|b| **b == b'\n').count() + 1)
+  let mut r = Reader::new(text);
+  r.table().ok_or_else(|| r.line())
 }
 
 impl<'a> Reader<'a> {
-  fn peek(&self) -> Option<u8> {
+  pub fn new(text: &'a str) -> Self {
+    Reader { text, at: if text.starts_with('\u{feff}') { 3 } else { 0 } }
+  }
+
+  /// 지금 몇 번째 줄인지
+  pub fn line(&self) -> usize {
+    self.text.as_bytes()[..self.at].iter().filter(|b| **b == b'\n').count() + 1
+  }
+
+  pub fn peek(&self) -> Option<u8> {
     self.text.as_bytes().get(self.at).copied()
   }
 
-  fn eat(&mut self, b: u8) -> Option<()> {
+  pub fn eat(&mut self, b: u8) -> Option<()> {
     (self.peek()? == b).then(|| self.at += 1)
   }
 
   /// 빈칸과 주석을 건너뛴다
-  fn skip(&mut self) -> Option<()> {
+  pub fn skip(&mut self) -> Option<()> {
     loop {
       let rest = &self.text.as_bytes()[self.at..];
       match rest {
@@ -62,7 +71,7 @@ impl<'a> Reader<'a> {
   }
 
   /// 남는 쉼표까지 건너뛴다. 쉼표가 있었는지 돌려준다
-  fn commas(&mut self) -> Option<bool> {
+  pub fn commas(&mut self) -> Option<bool> {
     let mut any = false;
     self.skip()?;
     while self.eat(b',').is_some() {
@@ -127,7 +136,7 @@ impl<'a> Reader<'a> {
     }
   }
 
-  fn string(&mut self) -> Option<&'a str> {
+  pub fn string(&mut self) -> Option<&'a str> {
     let from = self.at;
     self.eat(b'"')?;
     loop {

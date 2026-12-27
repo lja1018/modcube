@@ -2,15 +2,19 @@
 //!
 //! 내용만 받아 내용만 돌려준다. 파일을 읽고 쓰는 일은 부르는 쪽이 한다.
 
+mod edit;
 mod json;
+mod parts;
 mod strings;
+mod tree;
 
+pub use parts::{MergedParts, Part, PartKind, PartOption, is_parts, parts};
 pub use strings::{is_strings, settled, strings};
 
 use serde::Serialize;
 use std::collections::HashMap;
 
-/// 충돌에서 고른 값. `Merged::conflicts` 의 몇 번째인지 → 넣을 값. 없는 것은 아래쪽 스킨의 값을 쓴다
+/// 충돌에서 고른 값. 몇 번째 충돌인지 → 넣을 값(문구) 이나 `PartOption::id`. 없는 것은 아래쪽 스킨의 값을 쓴다
 pub type Picks = HashMap<usize, String>;
 
 /// 합친 결과
