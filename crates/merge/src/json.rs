@@ -183,3 +183,21 @@ pub(crate) fn value(raw: &str) -> Cow<'_, str> {
 pub(crate) fn same(a: &str, b: &str) -> bool {
   a == b || ((a.contains('\\') || b.contains('\\')) && value(a) == value(b))
 }
+
+/// 글자를 따옴표까지 든 원문으로 바꾼다
+pub(crate) fn quote(text: &str) -> String {
+  let mut out = String::with_capacity(text.len() + 2);
+  out.push('"');
+  for c in text.chars() {
+    match c {
+      '"' | '\\' => out.extend(['\\', c]),
+      '\n' => out += "\\n",
+      '\r' => out += "\\r",
+      '\t' => out += "\\t",
+      c if c < ' ' => out += &format!("\\u{:04x}", u32::from(c)),
+      c => out.push(c),
+    }
+  }
+  out.push('"');
+  out
+}

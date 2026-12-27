@@ -16,8 +16,10 @@ export interface Backend {
   modStatus(): Promise<ModStatus>;
   chooseGame(path: string): Promise<void>;
   nameMod(name: string): Promise<void>;
-  /** `replaceForeign` 은 다른 곳에서 만든 같은 이름의 모드를 옮겨 두고 만들지 */
-  build(replaceForeign: boolean, onProgress: (done: number, total: number) => void): Promise<Built>;
+  /** 충돌이 있는데 `picks` 가 null 이면 만들지 않고 충돌 목록을 돌려준다. `replaceForeign` 은 다른 곳에서 만든 같은 이름의 모드를 옮겨 두고 만들지 */
+  build(replaceForeign: boolean, picks: Picks | null, onProgress: (done: number, total: number) => void): Promise<{ built: Built } | { conflicts: Review }>;
+  /** 충돌 없이 합쳐지는 글자 */
+  settled(): Promise<Cells[]>;
   cancelBuild(): Promise<void>;
   restoreMod(): Promise<void>;
   /** 지금 게임 버전의 비교용 원본이 없으면 만든다. 다른 일과 같이 해도 된다 */
@@ -96,7 +98,7 @@ export interface Built {
   overlapped: number;
   /** 여러 스킨이 바꾼 곳을 합친 파일 */
   merged: number;
-  /** 여러 스킨이 같은 곳을 다르게 바꿔 아래쪽 스킨의 것을 쓴 곳 */
+  /** 여러 스킨이 같은 곳을 다르게 바꿔 하나를 골라 넣은 곳 */
   conflicts: number;
   /** 합치지 못한 파일. 이유가 같은 것끼리 모여 있다 */
   unmerged: { reason: string; files: string[] }[];
@@ -105,6 +107,28 @@ export interface Built {
   newName: boolean;
   /** 다른 곳에서 만든 모드를 옮겨 둔 폴더 이름 */
   keptAs: string | null;
+}
+
+/** 만들기 전에 고를 충돌 */
+export interface Review {
+  /** `Picks` 에 그대로 돌려준다 */
+  fingerprint: string;
+  files: Cells[];
+}
+
+/** 파일 하나에서 스킨들이 바꾼 곳 */
+export interface Cells {
+  file: string;
+  /** 이 파일이 있는 스킨. 목록 순서대로 */
+  skins: string[];
+  /** `field` 는 언어. `values` 는 `skins` 와 같은 순서이고 바꾸지 않은 스킨은 null */
+  cells: { key: string; field: string; original: string | null; values: (string | null)[] }[];
+}
+
+export interface Picks {
+  fingerprint: string;
+  /** `Cells.file` → `Cells.cells` 의 몇 번째 → 넣을 글자 */
+  files: Record<string, Record<number, string>>;
 }
 
 export interface Choice {

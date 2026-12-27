@@ -5,7 +5,7 @@ export function overlapText({ merged, conflicts, overlapped }: Pick<Built, 'merg
   let text = '';
   if (merged > 0) {
     text += ` 겹친 글자 파일 ${merged}개는 스킨마다 바꾼 곳을 합쳤습니다.`;
-    if (conflicts > 0) text += ` 같은 곳을 서로 다르게 바꾼 ${conflicts}곳은 아래쪽 스킨의 것을 넣었습니다.`;
+    if (conflicts > 0) text += ` 충돌한 ${conflicts}곳에는 고른 글자를 넣었습니다.`;
   }
   if (overlapped > 0) text += `${merged > 0 ? ' 그 밖에' : ''} 겹친 파일 ${overlapped}개는 아래쪽 스킨의 것을 넣었습니다.`;
   return text;

@@ -1,4 +1,4 @@
-use modcube_build::{Builder, Built, State};
+use modcube_build::{Builder, Built, Made, Picks, Review, State};
 use modcube_skins::{Choice, Library, Result};
 use std::{
   fs,
@@ -38,8 +38,22 @@ impl Bench {
     let i = self.lib.inspect(&src, &Vec::new).unwrap();
     self.lib.import(i.id, &[Choice { index: 0, name: name.into(), replace: false, places: vec![] }]).unwrap();
   }
+  fn make(&mut self, picks: Option<&Picks>) -> Result<Made> {
+    self.builder.build(&self.lib, false, picks, &AtomicBool::new(false), &mut |_, _| {})
+  }
+  /// 충돌이 있으면 아무것도 고르지 않고 만든다
   fn build(&mut self) -> Result<Built> {
-    self.builder.build(&self.lib, false, &AtomicBool::new(false), &mut |_, _| {})
+    let made = match self.make(None)? {
+      Made::Conflicts(r) => self.make(Some(&Picks { fingerprint: r.fingerprint, ..Picks::default() }))?,
+      made => made,
+    };
+    Ok(built(made))
+  }
+  fn review(&mut self) -> Review {
+    match self.make(None).unwrap() {
+      Made::Conflicts(r) => r,
+      Made::Built(b) => panic!("{b:?}"),
+    }
   }
   fn state(&self) -> State {
     self.builder.status(&self.lib).unwrap().state
@@ -55,6 +69,13 @@ impl Bench {
   }
 }
 
+fn built(made: Made) -> Built {
+  match made {
+    Made::Built(b) => b,
+    Made::Conflicts(r) => panic!("{r:?}"),
+  }
+}
+
 #[test]
 fn lower_skin_wins_and_disabled_skin_is_left_out() {
   let mut b = setup();
@@ -63,7 +84,7 @@ fn lower_skin_wins_and_disabled_skin_is_left_out() {
   b.add("꺼짐", &[("hd/same.json", "꺼짐"), ("hd/off.json", "x")]);
   b.lib.set_enabled("꺼짐", false).unwrap();
   let mut seen = Vec::new();
-  let r = b.builder.build(&b.lib, false, &AtomicBool::new(false), &mut |d, t| seen.push((d, t))).unwrap();
+  let r = built(b.builder.build(&b.lib, false, None, &AtomicBool::new(false), &mut |d, t| seen.push((d, t))).unwrap());
   assert_eq!((r.skins, r.files, r.overlapped, r.new_name), (2, 2, 1, true));
   assert_eq!((seen[0], *seen.last().unwrap()), ((0, 2), (2, 2)));
   assert_eq!((b.read("hd/same.json"), b.read("hd/only.json")), ("아래".into(), "위만".into()));
@@ -115,7 +136,7 @@ fn never_deletes_a_mod_made_elsewhere() {
   assert_eq!(b.state(), State::Foreign);
   assert!(b.build().unwrap_err().to_string().contains("다른 모드"));
   assert!(b.builder.restore().is_err());
-  let r = b.builder.build(&b.lib, true, &AtomicBool::new(false), &mut |_, _| {}).unwrap();
+  let r = built(b.builder.build(&b.lib, true, None, &AtomicBool::new(false), &mut |_, _| {}).unwrap());
   assert_eq!(r.kept_as.as_deref(), Some("modcube-backup1"));
   for _ in 0..3 {
     b.build().unwrap();
@@ -130,12 +151,12 @@ fn cancelling_or_failing_keeps_the_current_mod() {
   b.build().unwrap();
   b.add("나", &[("hd/a", "다음"), ("hd/b", "2")]);
   let cancel = AtomicBool::new(false);
-  let e = b.builder.build(&b.lib, false, &cancel, &mut |_, _| cancel.store(true, Ordering::Relaxed)).unwrap_err();
+  let e = b.builder.build(&b.lib, false, None, &cancel, &mut |_, _| cancel.store(true, Ordering::Relaxed)).unwrap_err();
   assert!(e.to_string().contains("취소"));
   assert_eq!((b.read("hd/a"), b.leftovers()), ("처음".into(), 0));
   // 만드는 도중 스킨 파일이 사라진 경우
   let gone = b.dir.path().join("lib/skins/나/hd/b");
-  assert!(b.builder.build(&b.lib, false, &AtomicBool::new(false), &mut |_, _| drop(fs::remove_file(&gone))).is_err());
+  assert!(b.builder.build(&b.lib, false, None, &AtomicBool::new(false), &mut |_, _| drop(fs::remove_file(&gone))).is_err());
   assert_eq!((b.read("hd/a"), b.leftovers()), ("처음".into(), 0));
 }
 
@@ -224,6 +245,27 @@ fn merges_strings_against_the_game_original() {
 }
 
 #[test]
+fn asks_about_conflicts_before_making_anything() {
+  let mut b = setup();
+  put_originals(&b, &[(UI, Some(words("A", "가").as_bytes()))]);
+  b.add("위", &[(UI, &words("B", "나"))]);
+  b.add("아래", &[(UI, &words("A", "다"))]);
+  let r = b.review();
+  assert_eq!((b.state(), b.leftovers()), (State::None, 0));
+  let (f, c) = (&r.files[0], &r.files[0].cells[0]);
+  assert_eq!((r.files.len(), f.file.as_str(), f.skins.as_slice(), f.cells.len()), (1, UI, &["위".to_string(), "아래".into()][..], 1));
+  assert_eq!((c.original.as_deref(), c.values.as_slice()), (Some("가"), &[Some("나".to_string()), Some("다".into())][..]));
+  let settled = b.builder.settled(&b.lib).unwrap();
+  assert_eq!((settled.len(), settled[0].cells.len(), settled[0].cells[0].field.as_str()), (1, 1, "enUS"));
+
+  // 화면이 보내는 모양 그대로 읽는다
+  let picks = |fingerprint: &str| serde_json::from_value::<Picks>(serde_json::json!({ "fingerprint": fingerprint, "files": { UI: { "0": "직접" } } })).unwrap();
+  assert!(b.make(Some(&picks("예전"))).unwrap_err().to_string().contains("바뀌었습니다"));
+  assert_eq!(built(b.make(Some(&picks(&r.fingerprint))).unwrap()).conflicts, 1);
+  assert_eq!((b.read(UI), b.state()), (words("B", "직접"), State::Current));
+}
+
+#[test]
 fn uses_the_lower_skin_whole_until_the_original_is_ready() {
   let mut b = setup();
   b.add("위", &[(UI, &words("B", "가"))]);
@@ -276,6 +318,14 @@ fn builds_real_skins() {
   for _ in 0..3 {
     println!("{:?}", b.build().unwrap());
   }
-  let t = std::time::Instant::now();
-  println!("{:?} {:?}", b.state(), t.elapsed());
+  let time = |what: &str, work: &mut dyn FnMut() -> usize| {
+    let t = std::time::Instant::now();
+    println!("{what} {} {:?}", work(), t.elapsed());
+  };
+  time("충돌", &mut || match b.make(None).unwrap() {
+    Made::Conflicts(r) => r.files.iter().map(|f| f.cells.len()).sum(),
+    Made::Built(_) => 0,
+  });
+  time("자동으로 합친 곳", &mut || b.builder.settled(&b.lib).unwrap().iter().map(|f| f.cells.len()).sum());
+  time("상태", &mut || b.state() as usize);
 }

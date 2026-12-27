@@ -1,18 +1,14 @@
 use modcube_game::Pack;
-use modcube_merge::Broken;
+use modcube_merge::{Broken, Cell, Merged, Picks};
 use modcube_skins::{IoContext, Result, key};
-use std::{
-  fs,
-  path::{Path, PathBuf},
-  sync::Mutex,
-};
+use std::{fs, path::PathBuf, sync::Mutex};
 
 /// 여러 스킨에 있는 파일 하나를 어떻게 했는지
 pub(crate) enum Outcome {
   /// 스킨마다 내용이 같아 그대로 넣었다
   Same,
-  /// 합쳤다. 여러 스킨이 같은 곳을 다르게 바꾼 곳의 수
-  Merged(usize),
+  /// 합쳤다. 여러 스킨이 같은 곳을 다르게 바꾼 곳들
+  Merged(Vec<Cell>),
   /// 합치지 못해 아래쪽 스킨의 것을 통째로 넣었다. 그 이유
   Whole(String),
 }
@@ -32,29 +28,40 @@ impl Merger {
     self.pack.is_some()
   }
 
-  /// `parts` 는 목록 순서대로 (스킨 이름, 파일). 읽은 크기의 합과 결과를 돌려준다
-  pub fn write(&self, rel: &str, parts: &[(String, PathBuf)], to: &Path) -> Result<(u64, Outcome)> {
-    let mut files = Vec::with_capacity(parts.len());
-    for (_, from) in parts {
-      files.push(fs::read(from).at("스킨 파일 읽기", from)?);
-    }
+  /// `parts` 는 목록 순서대로 (스킨 이름, 파일). 읽은 크기의 합과 넣을 내용, 어떻게 했는지를 돌려준다
+  pub fn make(&self, rel: &str, parts: &[(String, PathBuf)], picks: &Picks) -> Result<(u64, Vec<u8>, Outcome)> {
+    let mut files = read(parts)?;
     let size = files.iter().map(|f| f.len() as u64).sum();
-    let (made, outcome) = if files.windows(2).all(|w| w[0] == w[1]) {
-      (None, Outcome::Same)
+    let outcome = if all_same(&files) {
+      Outcome::Same
     } else {
-      match self.merge(rel, parts, &files) {
-        Ok(m) => (Some(m.bytes), Outcome::Merged(m.conflicts.len())),
-        Err(reason) => (None, Outcome::Whole(reason)),
+      match self.compare(rel, parts, &files, |original, files| modcube_merge::strings(original, files, picks)) {
+        Ok(Merged { bytes, conflicts }) => return Ok((size, bytes, Outcome::Merged(conflicts))),
+        Err(reason) => Outcome::Whole(reason),
       }
     };
-    fs::write(to, made.as_ref().unwrap_or(&files[files.len() - 1])).at("모드 파일 쓰기", to)?;
-    Ok((size, outcome))
+    Ok((size, files.pop().unwrap_or_default(), outcome))
   }
 
-  /// 합치지 못하면 그 이유
-  fn merge(&self, rel: &str, parts: &[(String, PathBuf)], files: &[Vec<u8>]) -> std::result::Result<modcube_merge::Merged, String> {
+  /// 충돌 없이 합쳐지는 곳. 합치지 못하는 파일이면 비어 있다
+  pub fn settled(&self, rel: &str, parts: &[(String, PathBuf)]) -> Result<Vec<Cell>> {
+    let files = read(parts)?;
+    if all_same(&files) {
+      return Ok(Vec::new());
+    }
+    Ok(self.compare(rel, parts, &files, modcube_merge::settled).unwrap_or_default())
+  }
+
+  /// 원본과 함께 넘겨 비교한다. 하지 못하면 그 이유
+  fn compare<T>(
+    &self,
+    rel: &str,
+    parts: &[(String, PathBuf)],
+    files: &[Vec<u8>],
+    work: impl FnOnce(Option<&[u8]>, &[&[u8]]) -> std::result::Result<T, Broken>,
+  ) -> std::result::Result<T, String> {
     let original = self.original(&key(rel))?;
-    modcube_merge::strings(original.as_deref(), &files.iter().map(Vec::as_slice).collect::<Vec<_>>()).map_err(|Broken { skin, line }| match skin {
+    work(original.as_deref(), &files.iter().map(Vec::as_slice).collect::<Vec<_>>()).map_err(|Broken { skin, line }| match skin {
       Some(n) => format!("{} 스킨의 파일을 {line}번째 줄에서 읽지 못했습니다", parts[n].0),
       None => format!("게임 원본을 {line}번째 줄에서 읽지 못했습니다"),
     })
@@ -70,4 +77,12 @@ impl Merger {
       Err(e) => Err(e.to_string()),
     }
   }
+}
+
+fn read(parts: &[(String, PathBuf)]) -> Result<Vec<Vec<u8>>> {
+  parts.iter().map(|(_, from)| fs::read(from).at("스킨 파일 읽기", from)).collect()
+}
+
+fn all_same(files: &[Vec<u8>]) -> bool {
+  files.windows(2).all(|w| w[0] == w[1])
 }

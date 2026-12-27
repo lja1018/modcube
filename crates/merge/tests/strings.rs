@@ -1,4 +1,4 @@
-use modcube_merge::{Broken, Conflict, Merged, is_strings, strings};
+use modcube_merge::{Broken, Cell, Merged, Picks, is_strings, settled, strings};
 use serde_json::Value;
 
 const BASE: &str = "\u{feff}[\r\n  {\r\n    \"id\": 1,\r\n    \"Key\": \"sword\",\r\n    \"enUS\": \"Sword\",\r\n    \"koKR\": \"검\"\r\n  }, // 메모\r\n  {\r\n    \"id\": 2,\r\n    \"Key\": \"rune\",\r\n    \"enUS\": \"\\uE01DRune\",\r\n    \"koKR\": \"룬\"\r\n  }\r\n]\r\n";
@@ -8,7 +8,12 @@ fn file(entries: &[&str]) -> String {
 }
 
 fn merge(skins: &[&str]) -> Merged {
-  strings(Some(BASE.as_bytes()), &skins.iter().map(|s| s.as_bytes()).collect::<Vec<_>>()).unwrap()
+  merge_with(skins, &[])
+}
+
+fn merge_with(skins: &[&str], picks: &[(usize, &str)]) -> Merged {
+  let picks = picks.iter().map(|(n, text)| (*n, text.to_string())).collect();
+  strings(Some(BASE.as_bytes()), &skins.iter().map(|s| s.as_bytes()).collect::<Vec<_>>(), &picks).unwrap()
 }
 
 /// 결과가 주석을 모르는 일반 JSON 으로도 읽히는지 함께 본다
@@ -41,7 +46,7 @@ fn reports_the_same_place_changed_differently_and_uses_the_lower_skin() {
   let m = merge(&[&to("가"), BASE, &to("나")]);
   assert_eq!(parse(&m)[0]["koKR"], "나");
   let values = vec![Some("가".into()), None, Some("나".into())];
-  assert_eq!(m.conflicts, [Conflict { key: "sword".into(), field: "koKR".into(), original: Some("검".into()), values }]);
+  assert_eq!(m.conflicts, [Cell { key: "sword".into(), field: "koKR".into(), original: Some("검".into()), values }]);
   assert!(merge(&[&to("가"), &to("가")]).conflicts.is_empty());
 }
 
@@ -83,25 +88,55 @@ fn reads_comments_and_spare_commas() {
 #[test]
 fn merges_a_file_the_game_does_not_have() {
   let (a, b) = (file(&[r#"{"id":1,"Key":"a","koKR":"가"}"#]), file(&[r#"{"id":2,"Key":"b","koKR":"나"}"#]));
-  let m = strings(None, &[a.as_bytes(), b.as_bytes()]).unwrap();
+  let m = strings(None, &[a.as_bytes(), b.as_bytes()], &Picks::new()).unwrap();
   assert_eq!(parse(&m).len(), 2);
   assert!(m.bytes.starts_with("\u{feff}[\r\n  {\r\n    \"id\": 1,".as_bytes()) && m.bytes.ends_with(b"\r\n  }\r\n]\r\n"));
 }
 
 #[test]
 fn says_which_file_is_broken_and_where() {
-  let fail = |s: &[u8]| strings(Some(BASE.as_bytes()), &[BASE.as_bytes(), s]).unwrap_err();
+  let fail = |s: &[u8]| strings(Some(BASE.as_bytes()), &[BASE.as_bytes(), s], &Picks::new()).unwrap_err();
   let at = |line| Broken { skin: Some(1), line };
   assert_eq!(fail(b"[\n{\"id\":1,\"Key\":\"a\"\n\"koKR\":\"b\"}]"), at(3));
   assert_eq!(fail(b"[\n\"\xff\"]"), at(2));
   for bad in ["", "{}", "[", "[{}]", "[] x", "[/*", r#"[{"id":1,"Key":"a\"#, r#"[{"id":1,"Key":"\u12"}]"#, r#"[{"id":1,"Key":"\u가나"}]"#, r#"[{"id":1,"Key":"a","koKR":[1]}]"#] {
     assert_eq!(fail(bad.as_bytes()).skin, Some(1), "{bad}");
   }
-  assert_eq!(strings(Some(b"x"), &[]).unwrap_err().skin, None);
+  assert_eq!(strings(Some(b"x"), &[], &Picks::new()).unwrap_err().skin, None);
 }
 
 #[test]
 fn knows_which_files_it_can_merge() {
   assert!(is_strings("local/lng/strings/ui.json") && is_strings("local/lng/strings-legacy/ui.json"));
   assert!(!is_strings("local/lng/strings/metadata/x.json") && !is_strings("hd/items/items.json") && !is_strings("local/lng/strings/a.txt"));
+}
+
+#[test]
+fn uses_the_picked_value() {
+  let a = BASE.replace("\"검\"", "\"\\uE01D가\"").replace("\"룬\"", "\"룬1\"");
+  let b = BASE.replace("\"검\"", "\"나\"").replace("\"룬\"", "\"룬2\"");
+  let ko = |picks: &[(usize, &str)]| parse(&merge_with(&[&a, &b], picks)).iter().map(|e| e["koKR"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+  assert_eq!(ko(&[]), ["나", "룬2"]);
+  assert_eq!(ko(&[(1, "룬1")]), ["나", "룬1"]);
+  let typed = "\"직접\" \\ 쓴\n글\t\u{1}";
+  assert_eq!(ko(&[(0, typed)]), [typed, "룬2"]);
+  assert_eq!(merge_with(&[&a, &b], &[(0, "검"), (1, "룬")]).bytes, BASE.as_bytes(), "모두 원본을 고르면 원본과 같다");
+  let kept = merge_with(&[&a, &b], &[(0, "\u{e01d}가")]);
+  assert!(String::from_utf8(kept.bytes).unwrap().contains("\"\\uE01D가\""), "스킨의 표기를 그대로 둔다");
+  assert_eq!(kept.conflicts, merge(&[&a, &b]).conflicts, "고른 값에 따라 충돌 목록이 달라지지 않는다");
+}
+
+#[test]
+fn uses_the_picked_value_in_a_new_entry() {
+  let (a, b) = (file(&[r#"{"id":9,"Key":"x","koKR":"가"}"#]), file(&[r#"{"id":9,"Key":"x","koKR":"나"}"#]));
+  assert_eq!(parse(&merge_with(&[&a, &b], &[(0, "가")]))[2]["koKR"], "가");
+}
+
+#[test]
+fn lists_what_was_merged_without_a_conflict() {
+  let a = BASE.replace("\"검\"", "\"칼\"").replace("\"룬\"", "\"룬1\"");
+  let b = BASE.replace("\"Sword\"", "\"Blade\"").replace("\"룬\"", "\"룬2\"");
+  let cells = settled(Some(BASE.as_bytes()), &[a.as_bytes(), b.as_bytes()]).unwrap();
+  let cell = |field: &str, original: &str, values| Cell { key: "sword".into(), field: field.into(), original: Some(original.into()), values };
+  assert_eq!(cells, [cell("enUS", "Sword", vec![None, Some("Blade".into())]), cell("koKR", "검", vec![Some("칼".into()), None])]);
 }

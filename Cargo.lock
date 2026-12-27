@@ -2197,6 +2197,7 @@ dependencies = [
 name = "modcube-merge"
 version = "0.0.0"
 dependencies = [
+ "serde",
  "serde_json",
 ]
 

@@ -8,9 +8,9 @@
 html, body { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); user-select: none; -webkit-user-select: none; }
 /* 입력 칸과, 복사할 일이 있는 안내·오류 문구만 선택할 수 있다 */
-input, .notices span, dialog p { user-select: text; -webkit-user-select: text; }
+input, textarea, .notices span, dialog p { user-select: text; -webkit-user-select: text; }
 #root { height: 100%; display: flex; flex-direction: column; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 5px 12px; white-space: nowrap; }
 button:hover:enabled { border-color: var(--accent); }
 button:disabled { opacity: .4; cursor: default; }
@@ -109,3 +109,29 @@ input.name[aria-invalid='true'] { border-color: var(--err); }
 .build code, dialog code { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font-family: ui-monospace, Consolas, monospace; white-space: pre; user-select: all; -webkit-user-select: all; }
 .build progress { flex: 1; min-width: 80px; accent-color: var(--accent); }
 dialog ol { margin: 0 0 12px; padding-left: 22px; line-height: 1.8; }
+
+/* 충돌 고르기. 표만 늘어나고 나머지는 제자리에 있다 */
+dialog.full { width: calc(100vw - 32px); max-width: none; height: calc(100vh - 32px); max-height: none; overflow: hidden; }
+dialog.full[open] { display: flex; flex-direction: column; }
+dialog.full > :not(.scroller) { flex-shrink: 0; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; min-height: 32px; }
+.filters input.name { width: 220px; }
+.filters select { max-width: 340px; border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 6px 8px; }
+.conflicts { min-height: 80px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.conflicts th { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conflicts .c-key { width: 200px; }
+.conflicts tbody tr { cursor: default; touch-action: auto; }
+.conflicts td { height: 34px; padding: 2px 8px; white-space: nowrap; }
+.conflicts tr.focused { background: var(--accent-bg); }
+.conflicts td button { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: left; padding: 3px 8px; border-color: transparent; background: none; }
+.conflicts td button[aria-pressed='true'] { border-color: var(--accent); background: var(--panel); }
+/* 지금 줄이 강조되므로 표 전체에는 테두리를 두르지 않는다 */
+.conflicts:focus { outline: none; }
+.conflicts:focus tr.focused td:first-child { box-shadow: inset 3px 0 var(--accent); }
+.conflicts td button { scroll-margin: 40px 8px; }
+.conflicts .none { padding: 16px; margin: 0; }
+.detail { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; height: 132px; margin-top: 10px; }
+.detail > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; }
+.detail label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail textarea, .preview { flex: 1; min-height: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); padding: 6px 10px; overflow: auto; resize: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+.actions progress { flex: 1; accent-color: var(--accent); }

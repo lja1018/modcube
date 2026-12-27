@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Backend, Built, ModStatus } from './backend.ts';
+import type { Backend, Built, ModStatus, Picks, Review } from './backend.ts';
 import { overlapText } from './built-text.ts';
+import { ConflictDialog } from './ConflictDialog.tsx';
 import { Dialog } from './Dialog.tsx';
 import { OriginalsLine, type OriginalsState } from './Originals.tsx';
 
@@ -14,8 +15,8 @@ const STATE: Record<ModStatus['state'], string> = {
 export function BuildPanel({ backend, status, on, run, say, originals }: {
   backend: Backend;
   status: ModStatus;
-  /** 켜진 스킨 수 */
-  on: number;
+  /** 켜진 스킨을 목록 순서대로 */
+  on: string[];
   /** 차례를 지켜 실행하고 목록과 상태를 다시 받는다 */
   run: (work?: () => Promise<unknown>) => Promise<void>;
   say: (text: string, bad?: boolean) => void;
@@ -26,6 +27,8 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [asking, setAsking] = useState(false);
   const [built, setBuilt] = useState<Built | null>(null);
+  const [review, setReview] = useState<Review | null>(null);
+  const [failed, setFailed] = useState('');
   // 맨 앞에 띄어쓰기가 한 칸 있어야 배틀넷 앱에서 적용된다
   const option = ` -mod ${status.name} -txt`;
   const busy = progress !== null;
@@ -58,8 +61,9 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
     }
   };
 
-  const build = async () => {
+  const build = async (picks: Picks | null) => {
     setAsking(false);
+    setFailed('');
     if (!(await naming.current)) {
       naming.current = Promise.resolve(true);
       return;
@@ -67,14 +71,25 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
     setProgress({ done: 0, total: 0 });
     cancelled.current = false;
     const work = run(async () => {
-      const result = await backend.build(state === 'foreign', (done, total) => setProgress({ done, total }));
+      const made = await backend.build(state === 'foreign', picks, (done, total) => setProgress({ done, total }));
+      if ('conflicts' in made) {
+        setReview(made.conflicts);
+        return;
+      }
+      setReview(null);
+      const result = made.built;
       const seconds = (result.millis / 1000).toFixed(1);
       say(`스킨 ${result.skins}개로 모드를 만들었습니다 (${seconds}초).${overlapText(result)}`);
       if (result.newName || result.keptAs || result.unmerged.length > 0) setBuilt(result);
     });
-    // 직접 취소한 것은 오류가 아니다
-    await work.catch((e) => say(String(e), !cancelled.current));
+    // 고르던 창이 있으면 그 안에 알려서 고른 것을 잃지 않게 한다. 직접 취소한 것은 오류가 아니다
+    await work.catch((e) => (picks ? setFailed(String(e)) : say(String(e), !cancelled.current)));
     setProgress(null);
+  };
+
+  const stop = () => {
+    cancelled.current = true;
+    backend.cancelBuild().catch((e) => say(String(e), true));
   };
 
   const copyOption = () => backend.copy(option).then(() => say('실행 옵션을 복사했습니다'), (e) => say(String(e), true));
@@ -122,10 +137,7 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
           <>
             <progress aria-label="모드 만들기 진행" max={progress.total || 1} value={progress.done} />
             <span className="muted">{progress.total > 0 ? `파일 ${progress.total}개 중 ${progress.done}개` : '준비하는 중입니다…'}</span>
-            <button type="button" onClick={() => {
-                cancelled.current = true;
-                backend.cancelBuild().catch((e) => say(String(e), true));
-              }}>
+            <button type="button" onClick={stop}>
               취소
             </button>
           </>
@@ -140,8 +152,8 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
             <button
               type="button"
               className={status.canRestore ? 'primary' : 'primary push'}
-              disabled={!game || on === 0}
-              onClick={() => (risky.length > 0 || state === 'foreign' ? setAsking(true) : void build())}
+              disabled={!game || on.length === 0}
+              onClick={() => (risky.length > 0 || state === 'foreign' ? setAsking(true) : void build(null))}
             >
               모드 만들기
             </button>
@@ -166,11 +178,25 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
             <button type="button" autoFocus onClick={() => setAsking(false)}>
               취소
             </button>
-            <button type="button" className="primary" onClick={() => void build()}>
+            <button type="button" className="primary" onClick={() => void build(null)}>
               계속 만들기
             </button>
           </div>
         </Dialog>
+      )}
+
+      {review && (
+        <ConflictDialog
+          key={review.fingerprint}
+          review={review}
+          order={on}
+          progress={progress}
+          error={failed}
+          loadSettled={() => backend.settled()}
+          onBuild={(picks) => void build(picks)}
+          onStop={stop}
+          onClose={() => setReview(null)}
+        />
       )}
 
       {built && (

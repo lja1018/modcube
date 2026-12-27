@@ -113,7 +113,7 @@ export function PictureDialog({ name, load, onChange, onClose }: {
     // load 는 그릴 때마다 새로 만들어지므로 이름과 바꾼 횟수만 본다
   }, [name, version]);
   return (
-    <Dialog title={name} wide onClose={onClose}>
+    <Dialog title={name} size="wide" onClose={onClose}>
       {error ? (
         <p className="err" role="alert">{error}</p>
       ) : (

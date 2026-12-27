@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 
 /** 창 하나. Esc 로 닫히고, `busy` 동안에는 닫히지 않는다 */
-export function Dialog({ title, wide, busy, onClose, children }: {
+export function Dialog({ title, size, busy, onClose, children }: {
   title: string;
-  wide?: boolean;
+  size?: 'wide' | 'full';
   busy?: boolean;
   onClose: () => void;
   children: ReactNode;
@@ -18,7 +18,7 @@ export function Dialog({ title, wide, busy, onClose, children }: {
   return (
     <dialog
       ref={ref}
-      className={wide ? 'wide' : undefined}
+      className={size}
       aria-labelledby={id}
       onCancel={(e) => {
         e.preventDefault();

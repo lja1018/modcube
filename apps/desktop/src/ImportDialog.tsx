@@ -46,7 +46,7 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
   };
 
   return (
-    <Dialog title="스킨 추가" wide busy={busy} onClose={onCancel}>
+    <Dialog title="스킨 추가" size="wide" busy={busy} onClose={onCancel}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
