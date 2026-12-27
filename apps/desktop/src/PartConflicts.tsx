@@ -52,7 +52,7 @@ export function PartConflicts({ parts, order, history, setHistory, active, busy 
   };
   const apply = ({ choices: next, matched, kept }: ReturnType<typeof chooseParts>, what: string) => {
     if ([...next].some(([k, c]) => choices.get(k)?.id !== c.id)) setHistory([...history, next]);
-    setNote(`${matched}곳을 ${what} 골랐습니다.${kept > 0 ? ` 직접 고른 ${kept}곳은 그대로 뒀습니다.` : ''}`);
+    setNote(`${matched}곳을 ${what} 바꿨습니다.${kept > 0 ? ` 하나씩 고른 ${kept}곳은 그대로입니다.` : ''}`);
     list.current?.focus();
   };
   const all = (some: PartConflict[], skin: string) => apply(chooseParts(some, choices, skin), `'${skin}' 스킨 것으로`);
@@ -63,7 +63,7 @@ export function PartConflicts({ parts, order, history, setHistory, active, busy 
   };
   const reset = () => {
     setHistory([...history, NONE]);
-    setNote('고른 것을 모두 지웠습니다. 되돌리기를 누르면 다시 돌아옵니다.');
+    setNote('모두 처음으로 돌렸습니다.');
     list.current?.focus();
   };
   const step = (by: 1 | -1) => {
@@ -75,15 +75,15 @@ export function PartConflicts({ parts, order, history, setHistory, active, busy 
 
   return (
     <div className="tab" hidden={!active}>
-      {mixed && <p><b>새 충돌 {fresh}곳을 확인해 주세요.</b> 전에 해결한 충돌 {parts.length - fresh}곳은 그대로 채워 두었습니다.</p>}
+      {mixed && <p><b>새 충돌 {fresh}곳을 골라 주세요.</b> 나머지 {parts.length - fresh}곳은 전에 고른 대로 두었습니다.</p>}
       <p className="muted">
-        여러 스킨이 화면 배치나 모델의 같은 곳을 다르게 바꿨습니다. 어느 스킨 것을 쓸지 고르세요. 고르지 않으면 목록에서 더 아래에 있는 스킨 것을 씁니다. 고른 것은 모드를 만들 때 저장되어 다음에도 그대로 씁니다.
+        화면 배치와 모델에서 겹친 곳입니다. 어느 스킨 것을 쓸지 고르세요. 고르지 않으면 아래쪽 스킨 것을 씁니다.
       </p>
       <div className="filters">
         <input ref={find} type="search" className="name" aria-label="찾기" placeholder="파일이나 스킨 이름 찾기" value={query} onChange={(e) => setQuery(e.target.value)} />
         {mixed && <label><input type="checkbox" checked={onlyFresh} onChange={(e) => setOnlyFresh(e.target.checked)} /> 새 충돌만 보기</label>}
-        <select aria-label="스킨 하나로 통일" value="" disabled={busy || shown.length === 0} onChange={(e) => all(shown, e.target.value)}>
-          <option value="" disabled>스킨 하나로 통일 ({shown.length}곳)</option>
+        <select aria-label="한꺼번에 고르기" value="" disabled={busy || shown.length === 0} onChange={(e) => all(shown, e.target.value)}>
+          <option value="" disabled>한꺼번에 고르기 ({shown.length}곳)</option>
           {imageSkins(shown, order).map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
         <button type="button" disabled={busy || history.length === 1} onClick={undo}>되돌리기</button>
@@ -95,7 +95,7 @@ export function PartConflicts({ parts, order, history, setHistory, active, busy 
         {folders.map(({ folder, images: some }) => (
           <section key={folder}>
             <h3 title={folder}>
-              {folder} <span className="muted">충돌 {some.length}곳 · 모두 이 스킨 것으로</span>
+              {folder} <span className="muted">{some.length}곳 한꺼번에 고르기</span>
               {imageSkins(some, order).map((s) => <button key={s} type="button" title={s} disabled={busy} onClick={() => all(some, s)}>{s}</button>)}
               {canBoth(some) && <button type="button" disabled={busy} onClick={() => both(some)}>모두 넣기</button>}
             </h3>

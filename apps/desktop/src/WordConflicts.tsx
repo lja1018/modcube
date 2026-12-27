@@ -171,14 +171,14 @@ export function WordConflicts({ conflicts, order, history, setHistory, active, b
     typing.current = false;
     const { choices: next, matched, kept } = chooseAll(shownConflicts, choices, skin);
     if ([...next].some(([r, c]) => choices.get(r)?.text !== c.text)) setHistory([...history, next]);
-    setNote(`${matched}곳을 '${skin}' 스킨 것으로 통일했습니다.${kept > 0 ? ` 직접 고른 ${kept}곳은 그대로 뒀습니다.` : ''}`);
+    setNote(`${matched}곳을 '${skin}' 스킨 것으로 바꿨습니다.${kept > 0 ? ` 하나씩 고른 ${kept}곳은 그대로입니다.` : ''}`);
     list.current?.focus();
   };
 
   const reset = () => {
     typing.current = false;
     setHistory([...history, NONE]);
-    setNote('고른 것을 모두 지웠습니다. 되돌리기를 누르면 다시 돌아옵니다.');
+    setNote('모두 처음으로 돌렸습니다.');
     list.current?.focus();
   };
 
@@ -196,9 +196,9 @@ export function WordConflicts({ conflicts, order, history, setHistory, active, b
 
   return (
     <div className="tab" hidden={!active}>
-      {mixed && <p><b>새 충돌 {fresh}곳을 확인해 주세요.</b> 전에 해결한 충돌 {conflicts.length - fresh}곳은 그대로 채워 두었습니다.</p>}
+      {mixed && <p><b>새 충돌 {fresh}곳을 골라 주세요.</b> 나머지 {conflicts.length - fresh}곳은 전에 고른 대로 두었습니다.</p>}
       <p className="muted">
-        여러 스킨이 같은 문구를 다르게 바꿨습니다. 어느 스킨 것을 쓸지 고르세요. 고르지 않으면 목록에서 더 아래에 있는 스킨 것을 씁니다. 고른 것은 모드를 만들 때 저장되어 다음에도 그대로 씁니다.
+        어느 문구를 쓸지 고르세요. 고르지 않으면 아래쪽 스킨 것을 씁니다.
       </p>
       <div className="filters">
         <input ref={find} type="search" className="name" aria-label="찾기" placeholder="찾기" value={filter.query} onChange={(e) => setFilter({ ...filter, query: e.target.value })} />
@@ -238,8 +238,8 @@ export function WordConflicts({ conflicts, order, history, setHistory, active, b
         {showing && !settled && <span className="muted">불러오는 중…</span>}
       </div>
       <div className="filters">
-        <select aria-label="스킨 하나로 통일" value="" disabled={busy || shownConflicts.length === 0} onChange={(e) => all(e.target.value)}>
-          <option value="" disabled>스킨 하나로 통일 ({shownConflicts.length}곳)</option>
+        <select aria-label="한꺼번에 고르기" value="" disabled={busy || shownConflicts.length === 0} onChange={(e) => all(e.target.value)}>
+          <option value="" disabled>한꺼번에 고르기 ({shownConflicts.length}곳)</option>
           {skinsOf(shownConflicts, order).map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
         <button type="button" disabled={busy || history.length === 1} onClick={undo}>되돌리기</button>
@@ -296,7 +296,7 @@ function Rows({ list, rows, tops, perLine, choices, focused, mark, busy, onFocus
           <tr>
             <th className="c-key">충돌한 곳</th>
             <th className="c-skins">충돌한 스킨</th>
-            <th>어느 스킨 것을 쓸까요?</th>
+            <th>고르기</th>
             <th className="c-result">게임에 나올 문구</th>
           </tr>
         </thead>
@@ -360,13 +360,13 @@ function Detail({ row, choices, busy, onType, onLeave }: {
           <b>{row.key}</b> <span className="muted">{langName(row.lang)} · {fileName(row.file)}</span>
         </label>
         <textarea id="typed" value={result} readOnly={!row.conflict} disabled={busy} spellCheck={false} onChange={(e) => onType(row, e.target.value)} onBlur={onLeave} />
-        {!row.conflict && <span className="muted">충돌이 없는 문구라 보기만 할 수 있습니다.</span>}
+        {!row.conflict && <span className="muted">충돌이 없어 고칠 수 없습니다.</span>}
         {row.conflict && !sameSlots(row.original ?? row.base, result) && (
-          <span className="warn">%d, %0 같은 기호가 원본과 다릅니다. 게임에서 숫자나 이름이 제대로 안 나올 수 있습니다.</span>
+          <span className="warn">%d, %0 같은 기호가 원본과 다릅니다. 게임에서 숫자나 이름이 잘못 나올 수 있습니다.</span>
         )}
       </div>
       <div>
-        <span className="muted">미리보기 (색은 게임과 조금 다를 수 있습니다)</span>
+        <span className="muted">미리보기 (게임과 색이 조금 다를 수 있음)</span>
         <div className="preview"><GameText text={result} /></div>
       </div>
     </div>

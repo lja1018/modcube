@@ -100,7 +100,7 @@ export function App({ backend }: { backend: Backend }) {
             if (!ready) continue;
             setChecking(file);
             inspection = await backend.inspect(path);
-            if (inspection.needsGame) throw '게임 파일 목록을 읽지 못했습니다. 앱을 다시 켠 뒤 한 번 더 추가해 주세요';
+            if (inspection.needsGame) throw '게임 파일 목록을 읽지 못했습니다. 앱을 껐다 켜고 다시 추가해 주세요';
           }
           setChecking('');
           await new Promise<void>((done) => setAsking({ inspection, done }));
@@ -181,7 +181,7 @@ export function App({ backend }: { backend: Backend }) {
           새로고침
         </button>
         <span className="muted" role="status">
-          {checking ? `${checking} 살펴보는 중입니다…` : skins && skins.length > 0 && `스킨 ${skins.length}개 중 ${skins.filter((s) => s.enabled).length}개를 사용 중입니다`}
+          {checking ? `${checking} 확인 중…` : skins && skins.length > 0 && `스킨 ${skins.length}개 중 ${skins.filter((s) => s.enabled).length}개 사용 중`}
         </span>
       </header>
 
@@ -200,17 +200,17 @@ export function App({ backend }: { backend: Backend }) {
 
       {skins?.length === 0 && (
         <main className="empty">
-          <p>아직 추가한 스킨이 없습니다.</p>
+          <p>스킨이 없습니다.</p>
           <p className="muted">
-            스킨 zip, mpq 파일이나 폴더를 이 창에 끌어다 놓으세요.
+            zip, mpq 파일이나 폴더를 여기에 끌어다 놓으세요.
           </p>
         </main>
       )}
-      {skins && skins.length > 0 && <p className="guide">겹치는 부분은 아래쪽의 스킨으로 덮어씌워집니다. 스킨을 위아래로 끌어서 순서를 바꿀 수 있습니다.</p>}
+      {skins && skins.length > 0 && <p className="guide">겹치는 부분은 아래쪽 스킨이 덮어씁니다. 끌어서 순서를 바꿀 수 있습니다.</p>}
       {skins && skins.length > 0 && <SkinTable skins={skins} onEnable={enable} onMove={move} onAction={act} />}
       {skins && skins.length > 0 && status && <BuildPanel backend={backend} status={status} on={skins.filter((s) => s.enabled).map((s) => s.name)} run={run} say={say} originals={originals} />}
 
-      {hover && <div className="drop-here">여기에 놓으면 스킨을 추가합니다</div>}
+      {hover && <div className="drop-here">여기에 놓으면 추가됩니다</div>}
 
       {needing && (
         <GameNeededDialog
