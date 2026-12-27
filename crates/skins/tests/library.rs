@@ -111,7 +111,7 @@ fn explains_what_it_cannot_import() {
   fs::write(at("a.rar"), b"Rar!\x1a\x07\x00").unwrap();
   fs::write(at("a.mpq"), b"MPQ\x1a....").unwrap();
   fs::write(at("a.txt"), b"hello").unwrap();
-  let cases = [("escape.zip", "안전하지 않은"), ("loose.zip", "ohm_rune.sprite"), ("broken.zip", "깨졌을 수"), ("a.rar", "rar"), ("a.mpq", "잘려"), ("a.txt", "zip, mpq 파일이나 폴더만")];
+  let cases = [("escape.zip", "위험한"), ("loose.zip", "ohm_rune.sprite"), ("broken.zip", "손상"), ("a.rar", "rar"), ("a.mpq", "잘림"), ("a.txt", "zip, mpq, 폴더만")];
   for (file, why) in cases {
     let p = b.dir.path().join(file);
     let e = b.lib.inspect(&p, &|| vec!["hd/a.sprite".into()]).unwrap_err().to_string();

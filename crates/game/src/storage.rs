@@ -96,10 +96,10 @@ fn read_exact_at(f: &File, mut buf: &mut [u8], mut at: u64) -> io::Result<()> {
 impl Storage {
   pub fn open(game: &Game) -> Result<Self> {
     let (Some(version), Some(build)) = (&game.version, &game.build) else {
-      return err("게임 버전을 알 수 없어 게임 파일을 읽지 못했습니다. 배틀넷 앱으로 설치한 게임인지 확인해 주세요");
+      return err("게임 버전 확인 불가. 배틀넷 설치본만 가능");
     };
     if build.len() != 32 || !build.bytes().all(|c| c.is_ascii_hexdigit()) {
-      return Err(broken("build.info 의 Build Key"));
+      return Err(broken("build.info의 Build Key"));
     }
     let data = game.path.join("Data");
     let path = data.join("config").join(&build[..2]).join(&build[2..4]).join(build);
@@ -128,7 +128,7 @@ impl Storage {
       if seen > 10_000 {
         return Err(broken("파일 목록이 끝나지 않음"));
       }
-      let table = self.blob(&key).and_then(|b| blte::decode(&b, &key)).map_err(|e| Error(format!("게임의 파일 목록을 읽지 못했습니다. {e}")))?;
+      let table = self.blob(&key).and_then(|b| blte::decode(&b, &key)).map_err(|e| Error(format!("게임 파일 목록 읽기 실패: {e}")))?;
       for node in tvfs::parse(&table, &prefix)? {
         match node.keys[..] {
           [k] if all.contains(&k) => todo.push((k, node.path + ":")),
@@ -183,7 +183,7 @@ impl Storage {
         Err(e) => why = why.or(Some(e)),
       }
     }
-    why.map_or_else(|| err(format!("이 PC 에 아직 받아지지 않은 게임 파일입니다 ({})", hex(key))), Err)
+    why.map_or_else(|| err(format!("다운로드 안 된 게임 파일 ({})", hex(key))), Err)
   }
 
   fn blob_at(&self, dir: usize, place: &Place) -> Result<Vec<u8>> {
@@ -192,7 +192,7 @@ impl Storage {
     let len = file.metadata().at("게임 파일 읽기", &path)?.len();
     let spot = || format!("{}, 위치 {}, 크기 {}, 파일 {len}", path.display(), place.offset, place.size);
     if place.offset + u64::from(place.size) > len {
-      return Err(broken(&format!("data 파일이 idx 에 적힌 것보다 짧음: {}", spot())));
+      return Err(broken(&format!("data 파일이 idx 기록보다 짧음: {}", spot())));
     }
     let mut out = vec![0; place.size as usize];
     read_exact_at(&file, &mut out, place.offset).at("게임 파일 읽기", &path)?;

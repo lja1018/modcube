@@ -71,8 +71,8 @@ impl Merger {
   ) -> std::result::Result<T, String> {
     let original = self.original(&key(rel))?;
     work(original.as_deref(), &files.iter().map(Vec::as_slice).collect::<Vec<_>>()).map_err(|Broken { skin, line }| match skin {
-      Some(n) => format!("{} 스킨의 파일을 {line}번째 줄에서 읽지 못했습니다", parts[n].0),
-      None => format!("게임 원본을 {line}번째 줄에서 읽지 못했습니다"),
+      Some(n) => format!("{} {line}번째 줄 오류", parts[n].0),
+      None => format!("게임 원본 {line}번째 줄 오류"),
     })
   }
 
@@ -89,11 +89,11 @@ impl Merger {
 
   /// 게임에 없는 파일이면 None
   pub fn original(&self, rel: &str) -> std::result::Result<Option<Vec<u8>>, String> {
-    let Some(pack) = &self.pack else { return Err("게임 원본이 아직 준비되지 않았습니다".into()) };
+    let Some(pack) = &self.pack else { return Err("게임 원본 없음".into()) };
     let packed = {
       let mut pack = pack.lock().unwrap_or_else(|e| e.into_inner());
       match pack.packed(rel) {
-        Ok(None) if pack.contains(rel) => return Err("게임 원본에 이 파일이 빠져 있습니다".into()),
+        Ok(None) if pack.contains(rel) => return Err("게임 원본에 없는 파일".into()),
         got => got,
       }
     };

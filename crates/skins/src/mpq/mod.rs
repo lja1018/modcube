@@ -128,7 +128,7 @@ fn adler(data: &[u8]) -> u32 {
 
 fn bounded(r: impl Read, limit: usize) -> std::result::Result<Vec<u8>, String> {
   let mut out = Vec::new();
-  r.take(limit as u64 + 1).read_to_end(&mut out).map_err(|e| format!("압축을 풀지 못함: {e}"))?;
+  r.take(limit as u64 + 1).read_to_end(&mut out).map_err(|e| format!("압축 오류 ({e})"))?;
   Ok(out)
 }
 
@@ -167,7 +167,7 @@ fn unlzma(data: &[u8], limit: usize) -> Option<Vec<u8>> {
 
 /// 첫 바이트가 압축 방식이다. 여러 개면 정해진 순서대로 푼다. `size` 와 다르게 풀리면 깨진 것이다
 fn decompress(data: &[u8], flags: u32, size: usize) -> std::result::Result<Vec<u8>, String> {
-  let broken = || "압축을 풀지 못함".to_string();
+  let broken = || "압축 오류".to_string();
   if flags & COMPRESS == 0 {
     return explode::explode(data, size).filter(|b| b.len() == size).ok_or_else(broken);
   }
@@ -176,7 +176,7 @@ fn decompress(data: &[u8], flags: u32, size: usize) -> std::result::Result<Vec<u
     return unlzma(data, size).filter(|b| b.len() == size).ok_or_else(broken);
   }
   if *kind == 0 || kind & 0x04 != 0 {
-    return Err(format!("지원하지 않는 압축 방식 {kind:#04x}"));
+    return Err(format!("미지원 압축 ({kind:#04x})"));
   }
   // 두 번 압축했으면 중간 결과가 원래보다 조금 클 수 있다
   let limit = size + size / 8 + 64;
@@ -192,7 +192,7 @@ fn decompress(data: &[u8], flags: u32, size: usize) -> std::result::Result<Vec<u
       _ => sparse(&now, limit).ok_or_else(broken)?,
     });
   }
-  if now.len() == size { Ok(now.into_owned()) } else { Err("푼 크기가 적힌 크기와 다름".into()) }
+  if now.len() == size { Ok(now.into_owned()) } else { Err("파일 손상".into()) }
 }
 
 #[derive(Clone, Copy)]
@@ -276,7 +276,7 @@ impl Mpq {
       f.read_exact(&mut head)?;
     }
     if !head.starts_with(b"MPQ\x1a") {
-      return Ok(Err("mpq 의 머리가 없음"));
+      return Ok(Err("mpq의 머리가 없음"));
     }
     let (version, shift) = (le(&head[12..14]), le(&head[14..16]) & 0xff);
     if version > 3 || shift > 15 {
@@ -348,11 +348,11 @@ impl Mpq {
   fn extract(&self, f: &mut File, block: usize, name: &[u8], out: &mut impl Write) -> io::Result<std::result::Result<(), String>> {
     let b = self.blocks[block];
     if b.flags & PATCH != 0 {
-      return Ok(Err("다른 mpq 를 고치는 조각이라 이것만으로는 쓸 수 없음".into()));
+      return Ok(Err("패치용 파일".into()));
     }
     let at = self.start.saturating_add(b.at);
     if at.saturating_add(b.packed) > self.len {
-      return Ok(Err("파일이 잘려 있음".into()));
+      return Ok(Err("파일 잘림".into()));
     }
     if b.size == 0 {
       return Ok(Ok(()));
@@ -376,7 +376,7 @@ impl Mpq {
       let extra = u64::from(b.flags & SECTOR_CRC != 0);
       let table = (count + 1 + extra) * 4;
       if table > b.packed {
-        return Ok(Err("조각 표가 깨졌음".into()));
+        return Ok(Err("파일 손상".into()));
       }
       let mut t = read_at(f, at, table as usize)?;
       if crypt {
@@ -394,10 +394,10 @@ impl Mpq {
         }
       }
       if spots[0] < (count + 1) * 4 || spots.windows(2).any(|w| w[0] > w[1]) || spots[count as usize] > b.packed {
-        return Ok(Err("조각 표가 깨졌음".into()));
+        return Ok(Err("파일 손상".into()));
       }
     } else if b.packed < b.size {
-      return Ok(Err("파일이 잘려 있음".into()));
+      return Ok(Err("파일 잘림".into()));
     }
 
     let mut left = b.size;
@@ -410,11 +410,11 @@ impl Mpq {
       }
       let sum = sums.get(i * 4..i * 4 + 4).map_or(0, le32);
       if sum != 0 && sum != u32::MAX && sum != adler(&raw) {
-        return Ok(Err("내용이 깨졌음 (검사값이 다름)".into()));
+        return Ok(Err("파일 손상".into()));
       }
       if raw.len() < want {
         if !squeezed {
-          return Ok(Err("파일이 잘려 있음".into()));
+          return Ok(Err("파일 잘림".into()));
         }
         raw = match decompress(&raw, b.flags, want) {
           Ok(r) => r,
@@ -433,8 +433,8 @@ pub(crate) fn extract(path: &Path, dest: &Path, known: &dyn Fn() -> Vec<String>)
   let mut f = File::open(path).at("파일 열기", path)?;
   let mpq = match Mpq::open(&mut f) {
     Ok(Ok(m)) => m,
-    Ok(Err(why)) => return err(format!("이 mpq 는 열 수 없습니다. 파일이 깨졌거나 지원하지 않는 형식입니다 ({why})")),
-    Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return err("이 mpq 는 열 수 없습니다. 파일이 잘려 있으니 다시 받아 주세요"),
+    Ok(Err(why)) => return err(format!("mpq 열기 실패 ({why})")),
+    Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return err("mpq 파일 잘림"),
     Err(e) => return Err(e).at("파일 읽기", path),
   };
 
@@ -452,24 +452,19 @@ pub(crate) fn extract(path: &Path, dest: &Path, known: &dyn Fn() -> Vec<String>)
     }
     left.len()
   };
-  let mut no_list = "이름 목록이 들어 있지 않고".to_string();
   if let Some(b) = mpq.find(LISTFILE.as_bytes()) {
     let mut list = Vec::new();
-    match mpq.extract(&mut f, b, LISTFILE.as_bytes(), &mut list).at("파일 읽기", path)? {
-      Ok(()) => {
-        no_list = "이름 목록에 빠져 있고".into();
-        for line in list.split(|c| matches!(c, b'\r' | b'\n' | b';')).filter(|l| !l.is_empty()) {
-          unknown = add(line);
-        }
+    if mpq.extract(&mut f, b, LISTFILE.as_bytes(), &mut list).at("파일 읽기", path)?.is_ok() {
+      for line in list.split(|c| matches!(c, b'\r' | b'\n' | b';')).filter(|l| !l.is_empty()) {
+        unknown = add(line);
       }
-      Err(why) => no_list = format!("이름 목록을 읽지 못했고({why})"),
     }
   }
-  let mut no_match = "게임 파일 이름과도 맞지 않음";
+  let mut why = "이름 확인 불가";
   if unknown > 0 {
     let names = known();
     if names.is_empty() {
-      no_match = "게임 파일 이름과 맞춰 볼 수도 없음. 게임 폴더를 정하고 게임 원본을 읽은 뒤 다시 추가해 주세요";
+      why = "이름 확인 불가 (게임 원본 필요)";
     }
     for name in names {
       add(name.as_bytes());
@@ -478,10 +473,10 @@ pub(crate) fn extract(path: &Path, dest: &Path, known: &dyn Fn() -> Vec<String>)
   }
   let mut skipped = Vec::new();
   if unknown > 0 {
-    skipped.push(Skipped { name: format!("이름을 알 수 없는 파일 {unknown}개"), reason: format!("{no_list}, {no_match}"), files: unknown });
+    skipped.push(Skipped { name: format!("파일 {unknown}개"), reason: why.into(), files: unknown });
   }
   if work.iter().map(|w| mpq.blocks[w.0].size).sum::<u64>() > MAX_TOTAL {
-    return err("압축을 풀었을 때 용량이 너무 커서 추가하지 않았습니다");
+    return err("용량 초과");
   }
 
   let mut jobs = Vec::new();
@@ -494,7 +489,7 @@ pub(crate) fn extract(path: &Path, dest: &Path, known: &dyn Fn() -> Vec<String>)
         jobs.push((b, raw, name, out));
       }
       Some(_) => {}
-      None => skipped.push(Skipped::one(name, "안전하지 않은 위치에 쓰려고 함".into())),
+      None => skipped.push(Skipped::one(name, "위험한 경로".into())),
     }
   }
   for d in &dirs {
@@ -522,8 +517,8 @@ fn extract_all(path: &Path, mpq: &Mpq, jobs: &[Job]) -> Result<Vec<Skipped>> {
     let reason = match made {
       Ok(Ok(())) => return Ok(()),
       Ok(Err(why)) => why,
-      Err(e) if e.kind() == io::ErrorKind::StorageFull => return err("디스크에 남은 공간이 부족합니다"),
-      Err(e) => format!("파일을 쓰지 못함: {e}"),
+      Err(e) if e.kind() == io::ErrorKind::StorageFull => return err("디스크 공간 부족"),
+      Err(e) => format!("저장 실패 ({e})"),
     };
     let _ = fs::remove_file(out);
     skipped.lock().unwrap_or_else(|e| e.into_inner()).push(Skipped::one(name.clone(), reason));

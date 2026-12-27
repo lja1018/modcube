@@ -72,7 +72,7 @@ fn delete_skins(lib: Shared, names: Vec<String>) -> Reply<()> {
 #[tauri::command(async)]
 fn open_skin_folder(app: AppHandle, lib: Shared, name: &str) -> Reply<()> {
   let dir = with(&lib, |l| l.folder(name))?;
-  app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| format!("폴더를 열지 못했습니다: {e}"))
+  app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| format!("폴더 열기 실패: {e}"))
 }
 
 #[tauri::command(async)]

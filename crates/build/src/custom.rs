@@ -86,7 +86,7 @@ impl Store {
     check(from, to)?;
     let bytes = fs::read(path).at("소리 파일 읽기", path)?;
     if !bytes.starts_with(b"fLaC") {
-      return err(format!("flac 파일이 아닙니다: {}", name(path)));
+      return err(format!("flac 아님: {}", name(path)));
     }
     let (_, file) = self.keep(&bytes, "flac")?;
     let id = (1..).map(|n| n.to_string()).find(|id| self.sound(id).is_none()).unwrap_or_default();
@@ -110,7 +110,7 @@ impl Store {
   pub fn set_font(&mut self, path: Option<&Path>) -> Result<()> {
     let Some(path) = path else { return self.update(|c| c.font = None) };
     let bytes = fs::read(path).at("글꼴 파일 읽기", path)?;
-    let Some(hangul) = hangul(&bytes) else { return err(format!("ttf 글꼴이 아닙니다: {}", name(path))) };
+    let Some(hangul) = hangul(&bytes) else { return err(format!("ttf 아님: {}", name(path))) };
     let (id, file) = self.keep(&bytes, "ttf")?;
     self.update(|c| {
       let targets = c.font.take().map_or_else(|| vec![FONTS[0].into()], |f| f.targets);
@@ -120,7 +120,7 @@ impl Store {
 
   pub fn set_font_targets(&mut self, targets: Vec<String>) -> Result<()> {
     if targets.is_empty() || targets.iter().any(|t| !FONTS.contains(&t.as_str())) {
-      return err("바꿀 게임 글꼴을 하나 이상 선택해 주세요");
+      return err("적용할 글꼴 없음");
     }
     self.update(|c| {
       if let Some(f) = &mut c.font {
@@ -135,10 +135,10 @@ impl Store {
     hash.add(bytes);
     let id = format!("{:016x}", hash.0);
     let file = format!("{id}.{ext}");
-    fs::create_dir_all(&self.dir).at("고른 파일 보관", &self.dir)?;
+    fs::create_dir_all(&self.dir).at("선택한 파일 보관", &self.dir)?;
     let (to, tmp) = (self.dir.join(&file), self.dir.join(format!("{file}.tmp")));
-    fs::write(&tmp, bytes).at("고른 파일 보관", &tmp)?;
-    fs::rename(&tmp, &to).at("고른 파일 보관", &to)?;
+    fs::write(&tmp, bytes).at("선택한 파일 보관", &tmp)?;
+    fs::rename(&tmp, &to).at("선택한 파일 보관", &to)?;
     Ok((id, file))
   }
 
@@ -167,7 +167,7 @@ fn name(path: &Path) -> String {
 }
 
 fn check(from: u32, to: u32) -> Result<()> {
-  if 1 <= from && from <= to && to <= RUNES { Ok(()) } else { err("룬 범위가 잘못되었습니다") }
+  if 1 <= from && from <= to && to <= RUNES { Ok(()) } else { err("잘못된 룬 범위") }
 }
 
 /// 글꼴의 글자 목록(`cmap`)을 읽어 한글을 센다. ttf 가 아니거나 깨졌으면 None

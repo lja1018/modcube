@@ -50,7 +50,7 @@ const loose = (): Candidate => {
 
 const at = (name: string) => {
   const i = skins.findIndex((s) => s.name === name);
-  if (i < 0) throw new Error(`${name} 스킨을 찾을 수 없습니다`);
+  if (i < 0) throw new Error(`${name} 없음. 새로고침 필요`);
   return i;
 };
 const edit = (name: string, change: Partial<Skin>) => {
@@ -270,7 +270,7 @@ const contents = (s: Skin): Contents => {
     groups: [
       { name: '룬 아이콘', parts: runes },
       { name: '룬 소리', parts: RUNES.map((_, n) => part('sound', `rune${n + 1}`, runeName(n + 1))) },
-      { name: '화면 그림', parts: [...BUTTONS, 'unknown'].map((b) => part('image', `hd/global/ui/panel/buttons/${b}.sprite`, b)) },
+      { name: '화면 이미지', parts: [...BUTTONS, 'unknown'].map((b) => part('image', `hd/global/ui/panel/buttons/${b}.sprite`, b)) },
       { name: '문구', parts: words },
       { name: '화면 배치', parts: files('global/ui/layouts', ['characterpanelhd', 'hudpanelhd'], 1) },
       { name: '상자', parts: files('hd/objects/chests', ['wood_chest', 'large_chest', 'jungle_chest'], 8) },
@@ -302,8 +302,8 @@ export const demoBackend: Backend = {
     skins = moved(skins, (s) => names.includes(s.name), to);
   },
   async rename(name, newName) {
-    if (!newName.trim()) throw '이름을 입력해 주세요';
-    if (name !== newName && skins.some((s) => s.name === newName)) throw `${newName} 스킨이 이미 있습니다`;
+    if (!newName.trim()) throw '이름 없음';
+    if (name !== newName && skins.some((s) => s.name === newName)) throw `이미 있는 이름: ${newName}`;
     edit(name, { name: newName });
   },
   describe: async (name, description) => edit(name, { description }),
@@ -326,7 +326,7 @@ export const demoBackend: Backend = {
   partImage: async (name, part) => paint(part, PAINTS.has(skins[at(name)]!.files) ? skins[at(name)]!.files : 20),
   partSound: async (_, part) => beep(String(220 + (Number(part.replace(/\D/g, '')) || 1) * 20)),
   async inspect(path) {
-    if (path.endsWith('.rar')) throw 'rar·7z 는 불러올 수 없습니다';
+    if (path.endsWith('.rar')) throw 'rar, 7z 미지원. 압축 풀고 폴더로 추가';
     const flat = path.includes('파일만');
     if (flat && !kept.some((k) => k.version === '3.4.95032')) return { id: nextId++, source: path, candidates: [], skipped: [], stray: 0, needsGame: true };
     const candidates = flat ? [loose()] : path.includes('여러')
@@ -336,8 +336,8 @@ export const demoBackend: Backend = {
     imports.set(id, candidates);
     const skipped = path.endsWith('.mpq')
       ? [
-          { name: 'data/hd/global/sfx/rune.flac', reason: '압축을 풀지 못함', files: 1 },
-          { name: '이름을 알 수 없는 파일 3개', reason: '이름 목록이 들어 있지 않고, 게임 파일 이름과도 맞지 않음', files: 3 },
+          { name: 'data/hd/global/sfx/rune.flac', reason: '압축 오류', files: 1 },
+          { name: '파일 3개', reason: '이름 확인 불가', files: 3 },
         ]
       : [];
     return { id, source: path, candidates, skipped, stray: path.includes('여러') ? 2 : 0, needsGame: false };
@@ -355,7 +355,7 @@ export const demoBackend: Backend = {
     mod = { ...mod, game: { path, version: '3.4.95032' } };
   },
   async nameMod(name) {
-    if (!/^[a-z0-9][\w-]*$/i.test(name)) throw '모드 이름에는 영문, 숫자, -, _ 만 쓸 수 있습니다';
+    if (!/^[a-z0-9][\w-]*$/i.test(name)) throw '영문, 숫자, -, _ 만 가능';
     mod = { ...mod, name };
   },
   settled: async () => words().settled,
@@ -380,7 +380,7 @@ export const demoBackend: Backend = {
     for (let done = 0; done <= 551; done += 19) {
       onProgress(done, 551);
       await new Promise((r) => setTimeout(r, 60));
-      if (cancelled) throw '모드 만들기를 취소했습니다. 쓰던 모드는 그대로입니다';
+      if (cancelled) throw '중단됨. 기존 모드 유지';
     }
     const none = { id: null, hand: false };
     for (const { file, cells } of conflicts) cells.forEach((c, n) => [idOf(file, c), wordPlace(file, c)].forEach((k) => solved.set(k, picks?.files[file]?.[n] ?? { text: null, hand: false })));
@@ -427,6 +427,6 @@ export const demoBackend: Backend = {
   assetFont: async (_, id) => face(id),
   copy: (text) => navigator.clipboard.writeText(text),
   restoreMod: async () => void (built = '이전'),
-  pick: async (what) => (what === 'sound' ? [SAMPLES[soundPick++ % SAMPLES.length]!] : what === 'font' ? [FACES[fontPick++ % FACES.length]!.name] : what === 'game' ? ['C:\\Program Files (x86)\\Diablo II Resurrected'] : what === 'archive' ? ['스킨 하나.mpq', '파일만 든 스킨.zip', '깨진 것.rar'] : what === 'folder' ? ['여러 버전'] : ['그림.png']),
+  pick: async (what) => (what === 'sound' ? [SAMPLES[soundPick++ % SAMPLES.length]!] : what === 'font' ? [FACES[fontPick++ % FACES.length]!.name] : what === 'game' ? ['C:\\Program Files (x86)\\Diablo II Resurrected'] : what === 'archive' ? ['스킨 하나.mpq', '파일만 든 스킨.zip', '깨진 파일.rar'] : what === 'folder' ? ['여러 버전'] : ['그림.png']),
   onDrop: () => () => {},
 };

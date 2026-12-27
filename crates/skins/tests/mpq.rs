@@ -181,7 +181,7 @@ fn matches_missing_names_with_the_game() {
   let one = |n| (n, b"1".to_vec(), How::Plain);
   mpq(&d.at("a.mpq"), &[one("data\\global\\excel\\armor.txt"), one("hd\\x.json"), one("data\\hd\\my_new.sprite")], false);
   let e = d.inspect("a.mpq").err().unwrap().to_string();
-  assert!(e.contains("이름을 알 수 없는 파일 3개") && e.contains("게임 폴더를 정하고"), "{e}");
+  assert!(e.contains("파일 3개") && e.contains("게임 원본 필요"), "{e}");
 
   let known = || vec!["global/excel/armor.txt".to_string(), "hd/x.json".into(), "hd/y.json".into()];
   let i = d.lib.inspect(&d.at("a.mpq"), &known).unwrap();

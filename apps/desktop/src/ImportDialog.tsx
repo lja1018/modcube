@@ -6,9 +6,9 @@ import { resolve } from './place-plan.ts';
 import { isPlaced, Places } from './Places.tsx';
 
 const PROBLEM: Record<Problem, string> = {
-  empty: '이름을 입력해 주세요',
-  twice: '중복된 이름입니다',
-  exists: '이미 있는 이름입니다',
+  empty: '이름 없음',
+  twice: '이름 중복',
+  exists: '이미 있는 이름',
 };
 
 export function ImportDialog({ inspection, existing, onImport, onCancel }: {
@@ -55,7 +55,6 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
       >
         <p className="muted">
           {source}
-          {many && ' 에서 추가할 스킨을 선택해 주세요.'}
         </p>
         {many && (
           <div className="bar">
@@ -65,7 +64,7 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
                 checked={picked === rows.length}
                 onChange={(e) => setRows(rows.map((r) => ({ ...r, picked: e.target.checked })))}
               />{' '}
-              전체 선택
+              모두 선택
             </label>
             {same > 0 && (
               <>
@@ -104,8 +103,8 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
                   {problem && <small className="err">{PROBLEM[problem]}</small>}
                   {r.picked && have.has(nameKey(r.name)) && (
                     <label className="replace">
-                      <input type="checkbox" checked={r.replace} onChange={(e) => edit(i, { replace: e.target.checked })} /> 기존 스킨 교체
-                      (휴지통으로 이동)
+                      <input type="checkbox" checked={r.replace} onChange={(e) => edit(i, { replace: e.target.checked })} /> 교체
+                      (기존 스킨은 휴지통으로)
                     </label>
                   )}
                 </div>
@@ -133,7 +132,6 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
         )}
         {error && <p className="err" role="alert">{error}</p>}
         <div className="actions">
-          <span className="muted">목록 맨 아래에 추가됩니다</span>
           <button type="button" disabled={busy} onClick={onCancel}>
             취소
           </button>

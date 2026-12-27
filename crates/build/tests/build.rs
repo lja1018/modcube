@@ -134,7 +134,7 @@ fn never_deletes_a_mod_made_elsewhere() {
   b.add("가", &[("hd/a", "1")]);
   put(&b.mods(), "modcube/modcube.mpq/data/hd/x", "남의 것");
   assert_eq!(b.state(), State::Foreign);
-  assert!(b.build().unwrap_err().to_string().contains("다른 모드"));
+  assert!(b.build().unwrap_err().to_string().contains("이미 있는 모드"));
   assert!(b.builder.restore().is_err());
   let r = built(b.builder.build(&b.lib, true, None, &AtomicBool::new(false), &mut |_, _| {}).unwrap());
   assert_eq!(r.kept_as.as_deref(), Some("modcube-backup1"));
@@ -152,7 +152,7 @@ fn cancelling_or_failing_keeps_the_current_mod() {
   b.add("나", &[("hd/a", "다음"), ("hd/b", "2")]);
   let cancel = AtomicBool::new(false);
   let e = b.builder.build(&b.lib, false, None, &cancel, &mut |_, _| cancel.store(true, Ordering::Relaxed)).unwrap_err();
-  assert!(e.to_string().contains("취소"));
+  assert!(e.to_string().contains("중단"));
   assert_eq!((b.read("hd/a"), b.leftovers()), ("처음".into(), 0));
   // 만드는 도중 스킨 파일이 사라진 경우
   let gone = b.dir.path().join("lib/skins/나/hd/b");
@@ -176,7 +176,7 @@ fn finishes_a_swap_that_was_cut_off() {
 #[test]
 fn explains_why_it_cannot_build() {
   let mut b = setup();
-  assert!(b.build().unwrap_err().to_string().contains("켜져 있는 스킨이 없습니다"));
+  assert!(b.build().unwrap_err().to_string().contains("켜진 스킨 없음"));
   assert!(b.builder.set_game(b.dir.path()).unwrap_err().to_string().contains("D2R.exe"));
   b.add("표", &[("global/excel/misc.txt", "1")]);
   b.add("그림", &[("hd/a", "1")]);
@@ -379,7 +379,7 @@ fn uses_the_lower_skin_whole_until_the_original_is_ready() {
   b.add("아래", &[(UI, &words("A", "나"))]);
   let r = b.build().unwrap();
   assert_eq!((b.read(UI), r.merged, r.overlapped), (words("A", "나"), 0, 1));
-  assert_eq!((r.unmerged[0].files.as_slice(), r.unmerged[0].reason.contains("준비되지 않았습니다")), (&[UI.to_string()][..], true));
+  assert_eq!((r.unmerged[0].files.as_slice(), r.unmerged[0].reason.contains("게임 원본 없음")), (&[UI.to_string()][..], true));
   assert_eq!(b.state(), State::Current);
 
   put_originals(&b, &[(UI, Some(words("A", "가").as_bytes()))]);
@@ -401,7 +401,7 @@ fn says_why_a_file_could_not_be_merged() {
   b.add("아래", &[(UI, "[ ]"), (broken, "[]")]);
   let r = b.build().unwrap();
   let reasons: Vec<_> = r.unmerged.iter().map(|u| (u.reason.as_str(), u.files[0].as_str())).collect();
-  assert_eq!(reasons, [("게임 원본에 이 파일이 빠져 있습니다", UI), ("위 스킨의 파일을 2번째 줄에서 읽지 못했습니다", broken)]);
+  assert_eq!(reasons, [("게임 원본에 없는 파일", UI), ("위 2번째 줄 오류", broken)]);
   assert_eq!((b.read(UI), b.read(broken)), ("[ ]".into(), "[]".into()));
 }
 

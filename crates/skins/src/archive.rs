@@ -53,9 +53,9 @@ pub(crate) fn safe_path(raw: &str) -> Option<PathBuf> {
 
 fn explain(e: ZipError) -> Error {
   Error(match e {
-    ZipError::UnsupportedArchive(what) => format!("이 zip 은 압축 방식이 달라 열 수 없습니다. 압축을 푼 폴더를 넣어 주세요 ({what})"),
-    ZipError::Io(e) if e.kind() == io::ErrorKind::StorageFull => "디스크에 남은 공간이 부족합니다".into(),
-    e => format!("압축 파일을 열 수 없습니다. 파일이 깨졌을 수 있으니 다시 받아 주세요 ({e})"),
+    ZipError::UnsupportedArchive(what) => format!("미지원 zip. 압축 풀고 폴더로 추가 ({what})"),
+    ZipError::Io(e) if e.kind() == io::ErrorKind::StorageFull => "디스크 공간 부족".into(),
+    e => format!("압축 파일 손상 ({e})"),
   })
 }
 
@@ -67,11 +67,11 @@ pub(crate) fn unzip(archive: &Path, dest: &Path) -> Result<()> {
     let (rel, is_dir, is_link) = {
       let f = zip.by_index_raw(i).map_err(explain)?;
       if f.encrypted() {
-        return err("암호가 걸린 압축 파일입니다. 압축을 직접 푼 뒤 그 폴더를 넣어 주세요");
+        return err("암호 걸린 파일. 압축 풀고 폴더로 추가");
       }
       let name = text::decode(f.name_raw());
       let Some(rel) = safe_path(&name) else {
-        return err(format!("안전하지 않은 압축 파일이라 추가하지 않았습니다. 다른 폴더에 파일을 쓰려고 합니다 ({name})"));
+        return err(format!("위험한 압축 파일 ({name})"));
       };
       (rel, name.ends_with(['/', '\\']), f.is_symlink())
     };
@@ -91,7 +91,7 @@ pub(crate) fn unzip(archive: &Path, dest: &Path) -> Result<()> {
     // 적힌 크기는 믿지 않고 실제로 푼 양을 센다
     let wrote = io::copy(&mut f.take(left + 1), &mut w).map_err(|e| explain(ZipError::Io(e)))?;
     if wrote > left {
-      return err("압축을 풀었을 때 용량이 너무 커서 추가하지 않았습니다");
+      return err("용량 초과");
     }
     left -= wrote;
   }

@@ -46,7 +46,7 @@ export function ConflictDialog({ backend, review, order, progress, error, onBuil
 
   const build = () => onBuild({ fingerprint: review.fingerprint, files: toPicks(words.at(-1)!), images: toImagePicks(pictures.at(-1)!), parts: toPartPicks(parts, placed.at(-1)!), assets: toImagePicks(chosen.at(-1)!) });
   const close = () => {
-    if (words.length + pictures.length + placed.length + chosen.length > 4) setNote('선택한 내용이 저장되지 않습니다. 닫으려면 취소를 누르세요.');
+    if (words.length + pictures.length + placed.length + chosen.length > 4) setNote('저장하지 않고 닫으려면 취소를 누르세요.');
     else onClose();
   };
 
@@ -68,7 +68,7 @@ export function ConflictDialog({ backend, review, order, progress, error, onBuil
 
   return (
     <Dialog title={`충돌 ${total}개`} size="full" busy={busy} onClose={close}>
-      {fresh === 0 && <p>이전에 선택한 대로 채웠습니다.</p>}
+      {fresh === 0 && <p>이전 선택 적용됨</p>}
       {tabs.length > 1 && (
         <div className="tabs" role="tablist" aria-label="충돌 종류">
           {tabs.map((t) => (

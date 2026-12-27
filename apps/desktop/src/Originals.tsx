@@ -83,11 +83,10 @@ function OriginalsDialog({ state: { info, prepare, remove }, onClose }: { state:
 
   return (
     <Dialog title="게임 원본" onClose={onClose}>
-      <p>스킨을 합칠 때 비교하는 게임 파일입니다. 게임이 업데이트되면 자동으로 새로 저장합니다.</p>
       {!info && <p className="muted" role="status">읽는 중…</p>}
       {info?.error && <p className="err" role="alert">{info.error}</p>}
       {error && <p className="err" role="alert">{error}</p>}
-      {info && ready && info.missing > 0 && <p className="warn">게임 파일 {info.missing}개를 읽지 못했습니다. 앱을 다시 켜면 재시도합니다.</p>}
+      {info && ready && info.missing > 0 && <p className="warn">읽지 못한 게임 파일 {info.missing}개. 앱을 다시 켜면 다시 읽습니다.</p>}
       {info && info.kept.length > 0 && (
         <ul className="overlaps">
           {info.kept.map(({ version, bytes }) => (
@@ -96,7 +95,7 @@ function OriginalsDialog({ state: { info, prepare, remove }, onClose }: { state:
                 {version} <span className="muted">{version === info.current ? '현재 버전 · ' : ''}{size(bytes)}</span>
               </span>
               <button type="button" disabled={asking === version} onClick={() => setAsking(version)}>
-                지우기
+                삭제
               </button>
             </li>
           ))}
@@ -105,8 +104,8 @@ function OriginalsDialog({ state: { info, prepare, remove }, onClose }: { state:
       {asking !== null && (
         <p className="warn" role="alert">
           {asking === info?.current
-            ? `${asking} 원본을 지울까요? 앱을 다시 켜면 새로 저장합니다.`
-            : `${asking} 원본을 지울까요? 예전 버전이라 복구할 수 없습니다.`}
+            ? `${asking} 삭제할까요? 앱을 다시 켜면 새로 저장합니다.`
+            : `${asking} 삭제할까요? 복구할 수 없습니다.`}
         </p>
       )}
       <div className="actions">
@@ -116,7 +115,7 @@ function OriginalsDialog({ state: { info, prepare, remove }, onClose }: { state:
               취소
             </button>
             <button type="button" className="danger" onClick={() => void erase(asking)}>
-              지우기
+              삭제
             </button>
           </>
         ) : (

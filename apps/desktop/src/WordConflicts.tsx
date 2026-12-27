@@ -167,14 +167,14 @@ export function WordConflicts({ conflicts, order, history, setHistory, active, b
     typing.current = false;
     const { choices: next, matched, kept } = chooseAll(shownConflicts, choices, skin);
     if ([...next].some(([r, c]) => choices.get(r)?.text !== c.text)) setHistory([...history, next]);
-    setNote(`${matched}개를 '${skin}' 스킨으로 변경했습니다.${kept > 0 ? ` 직접 선택한 ${kept}개는 유지했습니다.` : ''}`);
+    setNote(`${skin} ${matched}개 적용${kept > 0 ? ` · 직접 선택 ${kept}개 유지` : ''}`);
     list.current?.focus();
   };
 
   const reset = () => {
     typing.current = false;
     setHistory([...history, NONE]);
-    setNote('초기화했습니다.');
+    setNote('초기화됨');
     list.current?.focus();
   };
 
@@ -192,9 +192,9 @@ export function WordConflicts({ conflicts, order, history, setHistory, active, b
 
   return (
     <div className="tab" hidden={!active}>
-      {mixed && <p><b>새 충돌 {fresh}개를 선택해 주세요.</b> 나머지 {conflicts.length - fresh}개는 이전 선택을 유지합니다.</p>}
+      {mixed && <p><b>새 충돌 {fresh}</b> · 이전 선택 {conflicts.length - fresh}</p>}
       <p className="muted">
-        선택하지 않으면 아래쪽 스킨으로 적용합니다.
+        기본: 아래쪽 스킨
       </p>
       <div className="filters">
         <input ref={find} type="search" className="name" aria-label="찾기" placeholder="찾기" value={filter.query} onChange={(e) => setFilter({ ...filter, query: e.target.value })} />

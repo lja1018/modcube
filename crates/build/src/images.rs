@@ -67,7 +67,7 @@ impl Image {
     }
     let wanted = pick.map_or(&base, |p| &p.id);
     let Some(option) = options.iter().find(|o| o.id == *wanted) else {
-      return err("선택하는 동안 스킨의 이미지가 바뀌었습니다. 모드 만들기를 다시 눌러 주세요");
+      return err("스킨이나 게임이 바뀌었습니다. 다시 만들어 주세요");
     };
     // 고른 스킨에 저해상도 파일이 없어도 다른 스킨의 것을 섞지 않는다. 그 스킨만 켰을 때와 같아진다
     let items = self.skins.iter().find(|(name, _)| *name == option.skins[0]).into_iter().flat_map(|(_, files)| files.iter().map(ImageFile::item)).collect();

@@ -57,8 +57,7 @@ function SoundDialog({ backend, sounds, run, onClose }: Props & { sounds: Custom
   const runes = RUNES.map((_, n) => <option key={n} value={n + 1}>{runeName(n + 1)}</option>);
 
   return (
-    <Dialog title="룬 소리" size="wide" onClose={onClose}>
-      <p className="muted">룬이 떨어질 때 나는 소리입니다. 스킨과 겹치면 모드를 만들 때 선택합니다.</p>
+    <Dialog title="룬 드랍 소리" size="wide" onClose={onClose}>
       {sounds.length > 0 && (
         <ul className="sounds">
           {sounds.map((s) => (
@@ -68,12 +67,12 @@ function SoundDialog({ backend, sounds, run, onClose }: Props & { sounds: Custom
               <select aria-label={`${s.name} 마지막 룬`} value={s.to} onChange={(e) => place(s, Math.min(s.from, Number(e.target.value)), Number(e.target.value))}>{runes}</select>
               <span className="path" title={s.name}>{s.name}</span>
               <button type="button" onClick={() => void play(s.id, () => backend.customSound(s.id))}>{playing === s.id ? '정지' : '듣기'}</button>
-              <button type="button" aria-label={`${s.name} 빼기`} onClick={() => { stop(); void attempt(() => run(() => backend.removeSound(s.id))); }}>빼기</button>
+              <button type="button" aria-label={`${s.name} 삭제`} onClick={() => { stop(); void attempt(() => run(() => backend.removeSound(s.id))); }}>삭제</button>
             </li>
           ))}
         </ul>
       )}
-      {sounds.some((s, n) => sounds.slice(n + 1).some((o) => s.from <= o.to && o.from <= s.to)) && <p className="warn">겹치는 룬은 아래쪽 소리가 납니다.</p>}
+      {sounds.some((s, n) => sounds.slice(n + 1).some((o) => s.from <= o.to && o.from <= s.to)) && <p className="warn">중복된 룬은 아래쪽 소리 우선</p>}
       <button type="button" onClick={() => void add()}>추가</button> <span className="muted">flac 파일</span>
       {error && <p className="err" role="alert">{error}</p>}
       <div className="actions">
@@ -98,15 +97,14 @@ function FontDialog({ backend, font, run, onClose }: Props & { font: Custom['fon
 
   return (
     <Dialog title="글꼴" size="wide" onClose={onClose}>
-      <p className="muted">스킨과 겹치면 모드를 만들 때 선택합니다.</p>
       {font && (
         <>
           <div className="font-now">
             <b>{font.name}</b>
             <FontSample id={font.id} load={() => backend.customFont()} />
           </div>
-          {font.hangul === 'none' && <p className="err">한글이 없는 글꼴입니다.</p>}
-          {font.hangul === 'some' && <p className="warn">일부 한글이 없는 글꼴입니다.</p>}
+          {font.hangul === 'none' && <p className="err">한글 없음</p>}
+          {font.hangul === 'some' && <p className="warn">일부 한글 없음</p>}
           <fieldset className="targets">
             <legend>적용할 글꼴</legend>
             {FONTS.map((f) => (
@@ -114,12 +112,11 @@ function FontDialog({ backend, font, run, onClose }: Props & { font: Custom['fon
                 <input type="checkbox" checked={font.targets.includes(f)} disabled={font.targets.length === 1 && font.targets[0] === f} onChange={(e) => void target(f, e.target.checked)} /> {f}
               </label>
             ))}
-            <span className="muted">안 바뀌는 글자가 있으면 더 체크하세요.</span>
           </fieldset>
         </>
       )}
       <button type="button" onClick={() => void pick()}>{font ? '변경' : '추가'}</button>{' '}
-      {font && <button type="button" onClick={() => void attempt(() => run(() => backend.setFont(null)))}>빼기</button>}{' '}
+      {font && <button type="button" onClick={() => void attempt(() => run(() => backend.setFont(null)))}>삭제</button>}{' '}
       <span className="muted">ttf 파일</span>
       {error && <p className="err" role="alert">{error}</p>}
       <div className="actions">

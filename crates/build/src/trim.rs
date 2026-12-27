@@ -33,7 +33,7 @@ pub(crate) fn apply(sources: &mut [Source], dir: &Path, version: Option<&str>, o
       }
       if drops.is_some() && version.is_none() {
         if must {
-          return err(format!("{} 스킨에서 문구를 빼려면 게임 원본이 필요합니다. 잠시 후 다시 눌러 주세요", s.name));
+          return err(format!("{}: 게임 원본 필요. 잠시 후 다시 시도", s.name));
         }
         continue;
       }
@@ -56,19 +56,19 @@ pub(crate) fn apply(sources: &mut [Source], dir: &Path, version: Option<&str>, o
             // 게임에 없거나 읽지 못하는 파일은 문구를 하나씩 보여 주지 않는다. 전에 뺀 문구가 남아 있어도 그대로 쓴다
             Ok(None) => None,
             Ok(game) => modcube_merge::without(game.as_deref(), &bytes, drops).ok(),
-            Err(why) if must => return err(format!("{} 스킨에서 문구를 빼지 못했습니다. {why}", s.name)),
+            Err(why) if must => return err(format!("{} 문구 제외 실패: {why}", s.name)),
             Err(_) => None,
           }
         } else {
           assets::quiet(&bytes, &runes)
         };
         let Some(made) = made else { continue };
-        fs::create_dir_all(dir).at("뺀 파일 만들기", dir)?;
+        fs::create_dir_all(dir).at("일부 제외한 파일 만들기", dir)?;
         let tmp = dir.join(format!("{name}.tmp"));
-        fs::write(&tmp, made).at("뺀 파일 만들기", &tmp)?;
+        fs::write(&tmp, made).at("일부 제외한 파일 만들기", &tmp)?;
         // 다시 만들어도 같은 모드로 알아보게 스킨 파일의 시각을 따른다
-        fs::File::options().write(true).open(&tmp).and_then(|f| f.set_modified(time)).at("뺀 파일 만들기", &tmp)?;
-        fs::rename(&tmp, &to).at("뺀 파일 만들기", &to)?;
+        fs::File::options().write(true).open(&tmp).and_then(|f| f.set_modified(time)).at("일부 제외한 파일 만들기", &tmp)?;
+        fs::rename(&tmp, &to).at("일부 제외한 파일 만들기", &to)?;
       }
       used.insert(name);
       swapped.insert(rel.clone(), to);

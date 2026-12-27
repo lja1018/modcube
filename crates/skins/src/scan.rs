@@ -57,7 +57,7 @@ pub(crate) fn files_under(dir: &Path) -> Result<Vec<String>> {
         out.push(rel);
       }
       if out.len() > MAX_ENTRIES {
-        return err("파일이 너무 많습니다. 스킨 폴더가 맞는지 확인해 주세요");
+        return err("파일이 너무 많음");
       }
     }
     Ok(())
@@ -84,7 +84,7 @@ pub(crate) fn find_roots(top: &Path) -> Result<Vec<PathBuf>> {
     let list = entries(dir)?;
     *seen += list.len();
     if *seen > MAX_ENTRIES {
-      return err("파일이 너무 많습니다. 스킨 폴더가 맞는지 확인해 주세요");
+      return err("파일이 너무 많음");
     }
     if list.iter().any(is_game_dir) {
       out.push(dir.to_path_buf());

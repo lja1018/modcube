@@ -23,7 +23,7 @@ fn frames<'a>(blob: &'a [u8], key: &Key) -> Result<Vec<Frame<'a>>> {
   let head = be_at(blob, 4, 4, "BLTE 머리")?;
   let signed = if head == 0 { blob } else { part(blob, 0, head, "BLTE 머리")? };
   if Md5::digest(signed)[..key.len()] != key[..] {
-    return Err(broken("파일의 MD5 가 다름"));
+    return Err(broken("파일의 MD5가 다름"));
   }
   if head == 0 {
     return Ok(vec![Frame { body: &blob[8..], size: None }]);
@@ -35,7 +35,7 @@ fn frames<'a>(blob: &'a [u8], key: &Key) -> Result<Vec<Frame<'a>>> {
     let len = be_at(row, 0, 4, "BLTE 조각 표")?;
     let body = part(blob, at, len, "BLTE 조각")?;
     if Md5::digest(body)[..] != row[8..] {
-      return Err(broken("조각의 MD5 가 다름"));
+      return Err(broken("조각의 MD5가 다름"));
     }
     out.push(Frame { body, size: Some(be_at(row, 4, 4, "BLTE 조각 표")?) });
     at += len;
@@ -59,7 +59,7 @@ pub(crate) fn decode(blob: &[u8], key: &Key) -> Result<Vec<u8>> {
         let limit = f.size.map_or(u64::MAX, |n| n as u64 + 1);
         ZlibDecoder::new(body).take(limit).read_to_end(&mut out).map_err(|e| broken(&format!("압축을 풀지 못함: {e}")))?;
       }
-      b'E' => return err("암호가 걸린 게임 파일이라 읽을 수 없습니다"),
+      b'E' => return err("암호 걸린 게임 파일"),
       m => return Err(broken(&format!("모르는 압축 방식 {m:#04x}"))),
     }
     if f.size.is_some_and(|n| n != out.len() - before) {

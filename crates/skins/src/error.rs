@@ -27,12 +27,12 @@ impl<T> IoContext<T> for io::Result<T> {
   fn at(self, doing: &str, path: &Path) -> Result<T> {
     self.map_err(|e| {
       let why = match e.kind() {
-        io::ErrorKind::PermissionDenied => "이 폴더나 파일을 쓸 권한이 없습니다".to_string(),
-        io::ErrorKind::StorageFull => "디스크에 남은 공간이 부족합니다".to_string(),
-        io::ErrorKind::NotFound => "파일이나 폴더를 찾을 수 없습니다".to_string(),
+        io::ErrorKind::PermissionDenied => "권한 없음".to_string(),
+        io::ErrorKind::StorageFull => "디스크 공간 부족".to_string(),
+        io::ErrorKind::NotFound => "파일 없음".to_string(),
         _ => e.to_string(),
       };
-      Error(format!("{doing}에 실패했습니다. {why} ({})", path.display()))
+      Error(format!("{doing} 실패: {why} ({})", path.display()))
     })
   }
 }

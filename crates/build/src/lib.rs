@@ -331,7 +331,7 @@ impl Places {
 fn create_dir(path: &Path) -> Result<()> {
   match fs::create_dir_all(path) {
     Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-      err("게임 폴더에 파일을 쓸 권한이 없습니다. 모드큐브를 닫고, 마우스 오른쪽 버튼을 눌러 '관리자 권한으로 실행' 해 주세요")
+      err("권한 없음. 관리자 권한으로 실행해 주세요")
     }
     r => r.at("모드 폴더 만들기", path),
   }
@@ -339,7 +339,7 @@ fn create_dir(path: &Path) -> Result<()> {
 
 fn remove_dir(path: &Path) -> Result<()> {
   match fs::remove_dir_all(path) {
-    Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e).at("예전 모드 지우기", path),
+    Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e).at("모드 폴더 삭제", path),
     _ => Ok(()),
   }
 }
@@ -350,7 +350,7 @@ fn rename(from: &Path, to: &Path) -> Result<()> {
   }
   match fs::rename(from, to) {
     Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-      err(format!("모드 폴더를 바꾸지 못했습니다. 게임이나 탐색기에서 이 폴더를 열어 두었다면 닫고 다시 해 주세요 ({})", from.display()))
+      err(format!("모드 폴더 사용 중. 폴더를 닫아 주세요 ({})", from.display()))
     }
     r => r.at("모드 폴더 바꾸기", from),
   }
@@ -365,22 +365,22 @@ fn marker(home: &Path) -> Option<Marker> {
 fn validate(raw: &str) -> Result<String> {
   let name = raw.trim();
   if name.is_empty() {
-    return err("모드 이름을 입력해 주세요");
+    return err("모드 이름 없음");
   }
   if name.len() > MAX_NAME && name.is_ascii() {
-    return err(format!("모드 이름은 {MAX_NAME}자까지 쓸 수 있습니다"));
+    return err(format!("모드 이름은 최대 {MAX_NAME}자"));
   }
   if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-    return err("모드 이름에는 영문, 숫자, -, _ 만 쓸 수 있습니다");
+    return err("영문, 숫자, -, _ 만 가능");
   }
   if !name.starts_with(|c: char| c.is_ascii_alphanumeric()) {
-    return err("모드 이름은 영문이나 숫자로 시작해 주세요");
+    return err("첫 글자는 영문이나 숫자");
   }
   let up = name.to_ascii_uppercase();
   let device = matches!(up.as_str(), "CON" | "PRN" | "AUX" | "NUL")
     || (up.len() == 4 && (up.starts_with("COM") || up.starts_with("LPT")) && matches!(up.as_bytes()[3], b'1'..=b'9'));
   if device {
-    return err(format!("Windows 에서 쓸 수 없는 이름입니다: {name}"));
+    return err(format!("Windows에서 사용할 수 없는 이름: {name}"));
   }
   Ok(name.into())
 }
@@ -423,7 +423,7 @@ impl Builder {
   pub fn game(&self) -> Result<Game> {
     match &self.settings.game {
       Some(dir) => Game::open(dir),
-      None => err("디아블로 2 레저렉션 폴더를 먼저 선택해 주세요"),
+      None => err("게임 폴더를 선택해 주세요"),
     }
   }
 
@@ -465,25 +465,25 @@ impl Builder {
     let game = self.game()?;
     let sources = self.sources(lib, Some(&game), true)?;
     if sources.is_empty() {
-      return err("켜져 있는 스킨이 없습니다. 모드에 넣을 스킨을 켜 주세요");
+      return err("켜진 스킨 없음");
     }
     let (mut plan, merger) = self.plan(&sources, &game)?;
     if plan.files.is_empty() && plan.images.is_empty() {
-      return err("켜 둔 스킨에 게임 파일이 하나도 없습니다");
+      return err("스킨에 파일 없음");
     }
     if game.running() {
-      return err("게임이 켜져 있습니다. 게임을 끄고 다시 눌러 주세요");
+      return err("게임을 먼저 종료해 주세요");
     }
     let name = self.settings.name.clone();
     let p = Places::new(&game.path, &name);
     p.recover()?;
     let foreign = p.home.exists() && marker(&p.home).is_none();
     if foreign && !replace_foreign {
-      return err(format!("{name} 이라는 다른 모드가 이미 있습니다. 모드 이름을 바꿔 주세요"));
+      return err(format!("이미 있는 모드 이름: {name}"));
     }
 
     if picks.is_some_and(|p| p.fingerprint != plan.fingerprint) {
-      return err("선택하는 동안 스킨이나 게임이 바뀌었습니다. 모드 만들기를 다시 눌러 주세요");
+      return err("스킨이나 게임이 바뀌었습니다. 다시 만들어 주세요");
     }
     let Merging { ready, merged, conflicts, mut parts, unmerged } = merge_all(&plan, &merger, picks, cancel)?;
     let (items, mut images, same) = look_all(&plan, picks, cancel)?;
@@ -558,7 +558,7 @@ impl Builder {
 
   /// 마지막으로 돌려준 충돌의 그림. 너비, 높이, 장수(u32 셋) 뒤에 RGBA 가 이어진다. 읽지 못하는 그림이면 비어 있다
   pub fn image(&self, file: &str, skin: &str) -> Result<Vec<u8>> {
-    let Some(path) = self.previews.get(&(file.into(), skin.into())) else { return err("이미지를 찾을 수 없습니다") };
+    let Some(path) = self.previews.get(&(file.into(), skin.into())) else { return err("이미지 없음") };
     Ok(sprite::decode(&fs::read(path).at("스킨 파일 읽기", path)?).unwrap_or_default())
   }
 
@@ -631,7 +631,7 @@ impl Builder {
   pub fn part_image(&self, lib: &Library, skin: &str, part: &str) -> Result<Vec<u8>> {
     let s = lib.whole(skin)?;
     // 고해상도 파일이 있으면 그것을 보인다
-    let Some(rel) = s.files.iter().filter(|f| part_of(f) == part).min_by_key(|f| key(f) != part) else { return err("이미지를 찾을 수 없습니다") };
+    let Some(rel) = s.files.iter().filter(|f| part_of(f) == part).min_by_key(|f| key(f) != part) else { return err("이미지 없음") };
     let path = s.path(rel);
     Ok(sprite::decode(&fs::read(&path).at("스킨 파일 읽기", &path)?).unwrap_or_default())
   }
@@ -664,15 +664,15 @@ impl Builder {
   pub fn restore(&mut self) -> Result<()> {
     let game = self.game()?;
     if game.running() {
-      return err("게임이 켜져 있습니다. 게임을 끄고 다시 눌러 주세요");
+      return err("게임을 먼저 종료해 주세요");
     }
     let p = Places::new(&game.path, &self.settings.name);
     p.recover()?;
     if marker(&p.previous).is_none() {
-      return err("되돌릴 이전 모드가 없습니다");
+      return err("이전 모드 없음");
     }
     if p.home.exists() && marker(&p.home).is_none() {
-      return err("모드큐브로 만든 모드가 아니라서 되돌릴 수 없습니다");
+      return err("다른 프로그램의 모드라 복원 불가");
     }
     p.swap_in(&p.previous)?;
     if p.aside.exists() { p.keep_aside() } else { Ok(()) }
@@ -680,7 +680,7 @@ impl Builder {
 }
 
 fn sample(path: Option<PathBuf>) -> Result<Vec<u8>> {
-  let Some(path) = path else { return err("파일을 찾을 수 없습니다") };
+  let Some(path) = path else { return err("파일 없음") };
   fs::read(&path).at("소리나 글꼴 파일 읽기", &path)
 }
 
@@ -823,7 +823,7 @@ fn write_item(f: &Item, to: &Path, ready: &HashMap<String, Vec<u8>>) -> Result<(
 
 /// 읽은 크기가 처음 살펴본 크기와 같은지
 fn unchanged(f: &Item, size: u64) -> Result<()> {
-  if size == f.size { Ok(()) } else { err(format!("복사하는 동안 스킨 파일이 바뀌었습니다. 다시 눌러 주세요 ({})", f.rel)) }
+  if size == f.size { Ok(()) } else { err(format!("스킨 파일이 바뀌었습니다. 다시 만들어 주세요 ({})", f.rel)) }
 }
 
 /// 여러 코어로 나눠 하고, 끝나는 대로 `took` 에 넘긴다. 하나라도 실패하면 모두 멈춘다
@@ -858,7 +858,7 @@ fn each<I: Sync, T: Send>(items: &[I], cancel: &AtomicBool, work: impl Fn(&I) ->
     return Err(e);
   }
   if cancel.load(Ordering::Relaxed) {
-    return err("모드 만들기를 취소했습니다. 쓰던 모드는 그대로입니다");
+    return err("중단됨. 기존 모드 유지");
   }
   Ok(())
 }

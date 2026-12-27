@@ -45,12 +45,12 @@ export function GameNeededDialog({ file, prepare, chooseGame, onReady, onCancel 
   return (
     <Dialog title="게임 폴더 필요" onClose={onCancel}>
       <p>
-        <b>{file}</b> 에 폴더 정보가 없어 게임 파일과 비교해야 합니다.
+        <b>{file}</b> · 게임 파일 필요
       </p>
       {busy ? (
         <p className="muted" role="status">게임 파일 읽는 중…</p>
       ) : (
-        <p>디아블로 2 레저렉션 폴더를 선택해 주세요.</p>
+        <p>디아블로 2 레저렉션 폴더 선택</p>
       )}
       {error && <p className="err" role="alert">{error}</p>}
       <div className="actions">
