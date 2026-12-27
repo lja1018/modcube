@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Backend, Choice, Inspection, ModStatus, Skin } from './backend.ts';
+import { AppVersion } from './AppVersion.tsx';
 import { BuildPanel } from './BuildPanel.tsx';
 import { ContentsDialog } from './ContentsDialog.tsx';
 import { DeleteDialog, OverlapDialog, PictureDialog, TextDialog } from './dialogs.tsx';
@@ -39,6 +40,7 @@ export function App({ backend }: { backend: Backend }) {
   const [deleting, setDeleting] = useState<string[] | null>(null);
   const [settings, setSettings] = useState(false);
   const [building, setBuilding] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const [hover, setHover] = useState(false);
 
   const noticeId = useRef(0);
@@ -121,7 +123,7 @@ export function App({ backend }: { backend: Backend }) {
   );
 
   useEffect(() => void runOrSay(), [runOrSay]);
-  useEffect(() => backend.onDrop({ hover: setHover, drop: (paths) => void receive(paths) }), [backend, receive]);
+  useEffect(() => backend.onDrop({ hover: setHover, drop: (paths) => void (updating || receive(paths)) }), [backend, receive, updating]);
 
   const pickAndReceive = (what: 'archive' | 'folder') =>
     backend.pick(what).then(receive, (e) => say(String(e), true));
@@ -176,16 +178,17 @@ export function App({ backend }: { backend: Backend }) {
     <>
       <header>
         <h1>모드큐브</h1>
-        <button type="button" className="primary" onClick={() => pickAndReceive('archive')}>
+        <AppVersion backend={backend} blocked={building || checking !== ''} onReceiving={setUpdating} say={say} />
+        <button type="button" className="primary" disabled={updating} onClick={() => pickAndReceive('archive')}>
           파일 추가
         </button>
-        <button type="button" onClick={() => pickAndReceive('folder')}>
+        <button type="button" disabled={updating} onClick={() => pickAndReceive('folder')}>
           폴더 추가
         </button>
         <button type="button" onClick={() => void runOrSay()}>
           새로고침
         </button>
-        <button type="button" disabled={!status || building} onClick={() => setSettings(true)}>
+        <button type="button" disabled={!status || building || updating} onClick={() => setSettings(true)}>
           설정
         </button>
         <span className="muted" role="status">
@@ -215,9 +218,9 @@ export function App({ backend }: { backend: Backend }) {
         </main>
       )}
       {skins && skins.length > 0 && <SkinTable skins={skins} onEnable={enable} onMove={move} onDelete={setDeleting} onAction={act} />}
-      {skins && skins.length > 0 && status && <BuildPanel backend={backend} status={status} on={skins.filter((s) => s.enabled).map((s) => s.name)} run={run} say={say} chooseGame={chooseGame} onBusy={setBuilding} originals={originals} />}
+      {skins && skins.length > 0 && status && <BuildPanel backend={backend} status={status} on={skins.filter((s) => s.enabled).map((s) => s.name)} run={run} say={say} chooseGame={chooseGame} onBusy={setBuilding} updating={updating} originals={originals} />}
 
-      {hover && <div className="drop-here">놓으면 추가</div>}
+      {hover && !updating && <div className="drop-here">놓으면 추가</div>}
 
       {needing && (
         <GameNeededDialog

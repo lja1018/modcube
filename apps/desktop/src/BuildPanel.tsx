@@ -12,7 +12,7 @@ const STATE: Record<ModStatus['state'], string> = {
   foreign: '같은 이름의 다른 모드가 있음',
 };
 
-export function BuildPanel({ backend, status, on, run, say, chooseGame, onBusy, originals }: {
+export function BuildPanel({ backend, status, on, run, say, chooseGame, onBusy, updating, originals }: {
   backend: Backend;
   status: ModStatus;
   /** 켜진 스킨을 목록 순서대로 */
@@ -23,6 +23,8 @@ export function BuildPanel({ backend, status, on, run, say, chooseGame, onBusy, 
   /** 게임 폴더가 아니면 던진다 */
   chooseGame: () => Promise<boolean>;
   onBusy: (busy: boolean) => void;
+  /** 앱을 업데이트하는 중이라 만들 수 없다 */
+  updating: boolean;
   originals: OriginalsState;
 }) {
   const { game, state, risky } = status;
@@ -136,14 +138,14 @@ export function BuildPanel({ backend, status, on, run, say, chooseGame, onBusy, 
           <>
             <span className={state === 'stale' || state === 'foreign' ? 'warn' : 'muted'}>{game && STATE[state]}</span>
             {status.canRestore && (
-              <button type="button" className="push" onClick={() => void attempt(() => backend.restoreMod().then(() => say('이전 모드 복원됨')))}>
+              <button type="button" className="push" disabled={updating} onClick={() => void attempt(() => backend.restoreMod().then(() => say('이전 모드 복원됨')))}>
                 이전 모드 복원
               </button>
             )}
             <button
               type="button"
               className={status.canRestore ? 'primary' : 'primary push'}
-              disabled={!game || on.length === 0}
+              disabled={!game || on.length === 0 || updating}
               onClick={() => (risky.length > 0 || state === 'foreign' ? setAsking(true) : void build(null))}
             >
               모드 만들기

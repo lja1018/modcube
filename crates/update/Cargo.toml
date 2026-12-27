@@ -1,0 +1,13 @@
+[package]
+name = "modcube-update"
+version = "0.0.0"
+description = "실행 중인 앱 파일을 새 버전으로 바꾼다. 내려받기와 서명 확인은 하지 않는다"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+modcube-skins = { path = "../skins" }
+
+[dev-dependencies]
+tempfile = "3"

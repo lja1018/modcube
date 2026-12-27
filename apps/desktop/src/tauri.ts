@@ -57,6 +57,9 @@ export const tauriBackend: Backend = {
   assetSound: async (file, id) => new Blob([await invoke<ArrayBuffer>('conflict_asset', { file, id })], { type: 'audio/flac' }),
   assetFont: (file, id) => invoke<ArrayBuffer>('conflict_asset', { file, id }),
   copy: (text) => writeText(text),
+  ready: () => invoke('app_ready'),
+  checkUpdate: () => invoke('check_update'),
+  installUpdate: (onProgress) => invoke('install_update', { progress: new Channel<[number, number]>(([done, total]) => onProgress(done, total)) }),
 
   async pick(what) {
     const got =
