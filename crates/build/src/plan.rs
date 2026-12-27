@@ -89,7 +89,11 @@ impl Plan {
     Ok(Plan { files, overlapped, risky, fingerprint: format!("{:016x}", hash.0) })
   }
 
-  pub fn merges(&self) -> bool {
-    self.files.iter().any(|f| matches!(f.from, From::Merge(_)))
+  /// 합칠 파일과 그 파일이 있는 스킨들
+  pub fn merges(&self) -> impl Iterator<Item = (&Item, &[(String, PathBuf)])> {
+    self.files.iter().filter_map(|f| match &f.from {
+      From::Merge(parts) => Some((f, parts.as_slice())),
+      From::Copy(_) => None,
+    })
   }
 }

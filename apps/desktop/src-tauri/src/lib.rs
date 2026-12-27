@@ -1,6 +1,6 @@
 //! 모드큐브 데스크톱 셸. 파일을 다루는 일은 `modcube-skins`, `modcube-build`, `modcube-game` 이 하고, 여기서는 화면과 이어 주기만 한다.
 
-use modcube_build::{Builder, Built, Status};
+use modcube_build::{Builder, Cells, Made, Picks, Status};
 use modcube_game::{Game, Originals, Report};
 use modcube_skins::{Choice, Inspection, Library, Skin};
 use std::{
@@ -112,11 +112,16 @@ fn name_mod(lib: Shared, making: Making, name: &str) -> Reply<()> {
 }
 
 #[tauri::command(async)]
-fn build_mod(lib: Shared, making: Making, originals: State<Mutex<Originals>>, cancel: State<Cancel>, replace_foreign: bool, progress: Channel<(usize, usize)>) -> Reply<Built> {
+fn build_mod(lib: Shared, making: Making, originals: State<Mutex<Originals>>, cancel: State<Cancel>, replace_foreign: bool, picks: Option<Picks>, progress: Channel<(usize, usize)>) -> Reply<Made> {
   cancel.0.store(false, Ordering::Relaxed);
   // 비교용 원본을 준비하는 중이면 끝날 때까지 기다린다. 준비에 실패해도 모드는 만든다
   with_originals(&making, &originals, |_, _| Ok(()))?;
-  with_both(&lib, &making, |l, b| b.build(l, replace_foreign, &cancel.0, &mut |done, total| drop(progress.send((done, total)))))
+  with_both(&lib, &making, |l, b| b.build(l, replace_foreign, picks.as_ref(), &cancel.0, &mut |done, total| drop(progress.send((done, total)))))
+}
+
+#[tauri::command(async)]
+fn settled_words(lib: Shared, making: Making) -> Reply<Vec<Cells>> {
+  with_both(&lib, &making, |l, b| b.settled(l))
 }
 
 #[tauri::command]
@@ -194,6 +199,7 @@ pub fn run() {
       choose_game,
       name_mod,
       build_mod,
+      settled_words,
       cancel_build,
       restore_mod,
       prepare_originals,
