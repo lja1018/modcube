@@ -169,9 +169,26 @@ impl Pack {
 
   /// 보관한 원본 하나. 보관하지 않은 파일이면 None
   pub fn read(&mut self, rel: &str) -> Result<Option<Vec<u8>>> {
+    self.packed(rel)?.map(|p| p.unpack()).transpose()
+  }
+
+  /// `read` 에서 압축을 풀기 전까지만 한다. 여러 코어로 나눠 풀 때 쓴다
+  pub fn packed(&mut self, rel: &str) -> Result<Option<Packed>> {
     let Some(Some(s)) = self.names.get(rel) else { return Ok(None) };
     let mut blob = vec![0; s.len];
     self.file.seek(SeekFrom::Start(s.at)).and_then(|_| self.file.read_exact(&mut blob)).map_err(|e| broken(&e.to_string()))?;
-    blte::decode(&blob, &s.key).map(Some)
+    Ok(Some(Packed { blob, key: s.key }))
+  }
+}
+
+/// 압축을 풀지 않은 원본 하나
+pub struct Packed {
+  blob: Vec<u8>,
+  key: Key,
+}
+
+impl Packed {
+  pub fn unpack(&self) -> Result<Vec<u8>> {
+    blte::decode(&self.blob, &self.key)
   }
 }

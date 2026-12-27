@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { Backend, ImageConflict, Picture } from './backend.ts';
 import { byFolder, chooseImages, filterImages, folderOf, imageSkins, nameOf, pickedOf, type ImageChoices } from './images.ts';
+import { useRowKeys } from './row-keys.ts';
 
 type Load = (image: ImageConflict, option: ImageConflict['options'][number]) => Promise<Picture | null>;
 
@@ -35,7 +36,6 @@ export function ImageConflicts({ images, order, history, setHistory, active, bus
   const [focused, setFocused] = useState<ImageConflict | null>(shown[0] ?? null);
   const list = useRef<HTMLDivElement>(null);
   const find = useRef<HTMLInputElement>(null);
-  const byKey = useRef(false);
 
   const seen = useRef(new Map<string, Promise<Picture | null>>());
   const picture: Load = (image, option) => {
@@ -71,63 +71,13 @@ export function ImageConflicts({ images, order, history, setHistory, active, bus
     list.current?.focus();
   };
 
-  const go = (to: number) => {
-    const image = shown[Math.max(0, Math.min(to, shown.length - 1))];
-    if (!image) return;
-    byKey.current = true;
-    setFocused(image);
-  };
   const step = (by: 1 | -1) => {
     if (!focused || !shown.includes(focused)) return;
     const next = focused.options[focused.options.findIndex((o) => o.id === pickedOf(focused, choices)) + by];
     if (next) choose(focused, next.id);
   };
 
-  const onKey = (e: KeyboardEvent) => {
-    if (!active || busy || e.isComposing) return;
-    const at = e.target;
-    const run = (work: () => void) => {
-      e.preventDefault();
-      work();
-    };
-    if (e.ctrlKey || e.metaKey) {
-      // 한글 입력 상태에서는 key 가 'ㅋ' 처럼 들어오므로 자판의 자리로 본다
-      if (e.code === 'KeyF') run(() => find.current?.select());
-      else if (e.code === 'KeyZ' && !e.shiftKey) run(undo);
-      return;
-    }
-    const inList = at === document.body || at instanceof HTMLDialogElement || (at instanceof Node && !!list.current?.contains(at));
-    if (!inList && at !== find.current) return;
-    const now = focused ? shown.indexOf(focused) : -1;
-    if (e.key === 'ArrowDown') run(() => go(now + 1));
-    else if (e.key === 'ArrowUp') run(() => go(now - 1));
-    else if (at === find.current) {
-      if (e.key === 'Enter') run(() => {
-        list.current?.focus();
-        if (now < 0) go(0);
-      });
-    } else if (e.key === 'ArrowRight') run(() => step(1));
-    else if (e.key === 'ArrowLeft') run(() => step(-1));
-    else if (e.key === 'Home') run(() => go(0));
-    else if (e.key === 'End') run(() => go(shown.length - 1));
-  };
-  const handler = useRef(onKey);
-  useEffect(() => {
-    handler.current = onKey;
-  });
-  useEffect(() => {
-    const listen = (e: KeyboardEvent) => handler.current(e);
-    window.addEventListener('keydown', listen);
-    return () => window.removeEventListener('keydown', listen);
-  }, []);
-  // 열자마자 방향키로 고를 수 있게 한다
-  useEffect(() => {
-    if (active) list.current?.focus();
-  }, [active]);
-  useEffect(() => {
-    if (byKey.current) list.current?.querySelector('.focused')?.scrollIntoView({ block: 'nearest' });
-    byKey.current = false;
-  }, [focused]);
+  useRowKeys({ active, busy, list, find, shown, focused, setFocused, step, undo });
 
   return (
     <div className="tab" hidden={!active}>

@@ -4,7 +4,7 @@ import type { Built } from './backend.ts';
 export function overlapText({ merged, conflicts, images, overlapped }: Pick<Built, 'merged' | 'conflicts' | 'images' | 'overlapped'>): string {
   let text = '';
   if (merged > 0) {
-    text += ` 겹친 글자 파일 ${merged}개는 스킨마다 바꾼 곳을 합쳤습니다.`;
+    text += ` 겹친 파일 ${merged}개는 스킨마다 바꾼 곳을 합쳤습니다.`;
     if (conflicts > 0) text += ` 충돌한 ${conflicts}곳에는 고른 것을 넣었습니다.`;
   }
   if (images > 0) text += ` 충돌한 이미지 ${images}개에는 고른 것을 넣었습니다.`;

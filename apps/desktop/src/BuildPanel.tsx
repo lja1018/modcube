@@ -209,8 +209,8 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
           {built.unmerged.length > 0 && (
             <>
               <p>
-                글자 파일 {built.unmerged.reduce((n, u) => n + u.files.length, 0)}개는 합치지 못해 아래쪽 스킨의 것을 통째로 넣었습니다. 이 파일에서
-                위쪽 스킨이 바꾼 글자는 게임에 나오지 않습니다.
+                파일 {built.unmerged.reduce((n, u) => n + u.files.length, 0)}개는 합치지 못해 아래쪽 스킨의 것을 통째로 넣었습니다. 이 파일에서
+                위쪽 스킨이 바꾼 것은 게임에 나오지 않습니다.
               </p>
               <ul>
                 {built.unmerged.map(({ reason, files }) => (

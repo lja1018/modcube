@@ -147,7 +147,7 @@ button.option[aria-pressed='true'] small::before { content: '● '; color: var(-
 .detail textarea, .preview { flex: 1; min-height: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); padding: 6px 10px; overflow: auto; resize: none; white-space: pre-wrap; overflow-wrap: anywhere; }
 .actions progress { flex: 1; accent-color: var(--accent); }
 
-/* 문구와 이미지 탭 */
+/* 문구, 이미지, 배치·모델 탭 */
 .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
 .tabs button[aria-selected='true'] { border-color: var(--accent); background: var(--accent-bg); }
 .tabs b { color: var(--accent); font-weight: 500; }
@@ -176,3 +176,15 @@ dialog.full > .tab[hidden] { display: none; }
 .large button.option[aria-pressed='true'] { border-color: var(--accent); }
 .large .picture { width: 100%; height: auto; min-height: 0; }
 .large canvas { width: 100%; height: 100%; }
+
+/* 배치·모델. 줄이 수천 개일 수 있어 보이는 것만 그린다 */
+.parts .image-row { grid-template-columns: 260px minmax(0, 1fr); content-visibility: auto; contain-intrinsic-height: auto 62px; }
+.parts .file small { color: var(--muted); }
+.parts .image-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.parts button.option { width: auto; justify-items: start; align-content: center; gap: 2px; min-height: 46px; padding: 3px 10px; text-align: left; }
+.swatch { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border: 1px solid var(--line); border-radius: 3px; vertical-align: -1px; }
+.values { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); gap: 12px; height: 170px; margin-top: 10px; overflow-x: auto; }
+.values > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; }
+.values small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.values pre { flex: 1; min-height: 0; margin: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); overflow: auto; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.values .picked pre { border-color: var(--accent); }

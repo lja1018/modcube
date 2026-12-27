@@ -87,7 +87,7 @@ impl Plan {
     let mut overlapped = 0;
     for (k, places) in all {
       let shared = places.len() > 1;
-      let merge = shared && modcube_merge::is_strings(&k);
+      let merge = shared && (modcube_merge::is_strings(&k) || modcube_merge::is_parts(&k));
       let image = images::group(&k).filter(|g| shared_images[g]);
       overlapped += usize::from(shared && !merge && image.is_none());
       hash.add(k.as_bytes());

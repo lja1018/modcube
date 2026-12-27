@@ -4,6 +4,8 @@ import { rowsOf, savedChoices, toPicks, type Choices } from './conflicts.ts';
 import { Dialog } from './Dialog.tsx';
 import { ImageConflicts } from './ImageConflicts.tsx';
 import { savedImages, toImagePicks, type ImageChoices } from './images.ts';
+import { PartConflicts } from './PartConflicts.tsx';
+import { savedParts, toPartPicks, type PartChoices } from './parts.ts';
 import { WordConflicts } from './WordConflicts.tsx';
 
 /** 어떤 스킨끼리 어디서 충돌했는지 보고, 어느 스킨 것을 쓸지 고르는 창 */
@@ -19,27 +21,29 @@ export function ConflictDialog({ backend, review, order, progress, error, onBuil
   onStop: () => void;
   onClose: () => void;
 }) {
-  const { images } = review;
+  const { images, parts } = review;
   const rows = useMemo(() => rowsOf(review.files, review.saved), [review]);
   const [words, setWords] = useState<Choices[]>(() => [savedChoices(rows, review.saved)]);
   const [pictures, setPictures] = useState<ImageChoices[]>(() => [savedImages(images)]);
+  const [placed, setPlaced] = useState<PartChoices[]>(() => [savedParts(parts)]);
   const tabs = useMemo(
     () =>
       [
         { id: 'words' as const, name: '문구', count: rows.length, fresh: rows.filter((r) => r.fresh).length },
         { id: 'images' as const, name: '이미지', count: images.length, fresh: images.filter((i) => !i.saved).length },
+        { id: 'parts' as const, name: '배치·모델', count: parts.length, fresh: parts.filter((p) => !p.saved).length },
       ].filter((t) => t.count > 0),
-    [rows, images],
+    [rows, images, parts],
   );
-  const total = rows.length + images.length;
+  const total = rows.length + images.length + parts.length;
   const fresh = tabs.reduce((n, t) => n + t.fresh, 0);
   const [tab, setTab] = useState((tabs.find((t) => t.fresh > 0) ?? tabs[0])?.id);
   const [note, setNote] = useState('');
   const busy = progress !== null;
 
-  const build = () => onBuild({ fingerprint: review.fingerprint, files: toPicks(words.at(-1)!), images: toImagePicks(pictures.at(-1)!) });
+  const build = () => onBuild({ fingerprint: review.fingerprint, files: toPicks(words.at(-1)!), images: toImagePicks(pictures.at(-1)!), parts: toPartPicks(parts, placed.at(-1)!) });
   const close = () => {
-    if (words.length + pictures.length > 2) setNote('닫으면 지금 바꾼 것은 저장되지 않습니다. 그래도 닫으려면 취소를 누르세요.');
+    if (words.length + pictures.length + placed.length > 3) setNote('닫으면 지금 바꾼 것은 저장되지 않습니다. 그래도 닫으려면 취소를 누르세요.');
     else onClose();
   };
 
@@ -57,7 +61,7 @@ export function ConflictDialog({ backend, review, order, progress, error, onBuil
     window.addEventListener('keydown', listen);
     return () => window.removeEventListener('keydown', listen);
   }, []);
-  useEffect(() => setNote(''), [words, pictures, tab]);
+  useEffect(() => setNote(''), [words, pictures, placed, tab]);
 
   return (
     <Dialog title={`스킨끼리 충돌한 곳 ${total}개`} size="full" busy={busy} onClose={close}>
@@ -76,6 +80,9 @@ export function ConflictDialog({ backend, review, order, progress, error, onBuil
       )}
       {images.length > 0 && (
         <ImageConflicts images={images} order={order} history={pictures} setHistory={setPictures} active={tab === 'images'} busy={busy} load={backend.image} />
+      )}
+      {parts.length > 0 && (
+        <PartConflicts parts={parts} order={order} history={placed} setHistory={setPlaced} active={tab === 'parts'} busy={busy} />
       )}
       {error && <p className="err" role="alert">{error}</p>}
       {note && <p className="warn" role="status">{note}</p>}
