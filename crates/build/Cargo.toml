@@ -1,0 +1,19 @@
+[package]
+name = "modcube-build"
+version = "0.0.0"
+description = "켠 스킨으로 게임 폴더에 모드를 만든다"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+modcube-game = { path = "../game" }
+modcube-merge = { path = "../merge" }
+modcube-skins = { path = "../skins" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+flate2 = "1"
+md-5 = "0.10"
+tempfile = "3"

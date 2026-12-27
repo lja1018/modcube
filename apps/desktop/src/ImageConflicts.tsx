@@ -1,0 +1,141 @@
+import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import type { Backend, ImageConflict, Picture } from './backend.ts';
+import { byFolder, chooseImages, filterImages, folderOf, imageSkins, nameOf, pickedOf, type ImageChoices } from './images.ts';
+import { Near, PictureView } from './preview.tsx';
+import { useRowKeys } from './row-keys.ts';
+
+type Load = (image: ImageConflict, option: ImageConflict['options'][number]) => Promise<Picture | null>;
+
+/** 큰 이미지가 섞여 있을 수 있어 최근에 본 것만 기억한다 */
+const REMEMBER = 60;
+const NONE: ImageChoices = new Map();
+const kb = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024)).toLocaleString()}KB`;
+const place = (folder: string) => folder.replace(/^hd\/global\/ui\//i, '') || '최상위 폴더';
+
+/** 스킨끼리 충돌한 이미지를 나란히 보고, 어느 스킨 것을 쓸지 고른다 */
+export function ImageConflicts({ images, order, history, setHistory, active, busy, load }: {
+  images: ImageConflict[];
+  /** 켜진 스킨을 목록 순서대로 */
+  order: string[];
+  /** 고를 때마다 앞의 상태를 쌓아 두고, 되돌리면 하나씩 뺀다. 맨 끝이 지금 고른 것 */
+  history: ImageChoices[];
+  setHistory: Dispatch<SetStateAction<ImageChoices[]>>;
+  /** 다른 탭을 보는 동안에도 찾던 것과 보던 줄을 잃지 않게 숨겨만 둔다 */
+  active: boolean;
+  busy: boolean;
+  load: Backend['image'];
+}) {
+  const fresh = useMemo(() => images.filter((i) => !i.saved).length, [images]);
+  /** 전에 해결한 충돌과 새 충돌이 섞여 있다 */
+  const mixed = fresh > 0 && fresh < images.length;
+  const [query, setQuery] = useState('');
+  const [onlyFresh, setOnlyFresh] = useState(mixed);
+  const [note, setNote] = useState('');
+  const choices = history.at(-1)!;
+  const folders = useMemo(() => byFolder(filterImages(images, query, onlyFresh)), [images, query, onlyFresh]);
+  const shown = useMemo(() => folders.flatMap((f) => f.images), [folders]);
+  const [focused, setFocused] = useState<ImageConflict | null>(shown[0] ?? null);
+  const list = useRef<HTMLDivElement>(null);
+  const find = useRef<HTMLInputElement>(null);
+
+  const seen = useRef(new Map<string, Promise<Picture | null>>());
+  const picture: Load = (image, option) => {
+    const [all, key] = [seen.current, `${image.file}\n${option.id}`];
+    const got = all.get(key) ?? load(image.file, option.skins[0]!).catch(() => null);
+    all.delete(key);
+    all.set(key, got);
+    if (all.size > REMEMBER) all.delete(all.keys().next().value!);
+    return got;
+  };
+
+  const choose = (image: ImageConflict, id: string) => {
+    setFocused(image);
+    setNote('');
+    list.current?.focus();
+    const old = choices.get(image.file);
+    if (old?.hand && old.id === id) return;
+    setHistory([...history, new Map(choices).set(image.file, { id, hand: true })]);
+  };
+  const all = (some: ImageConflict[], skin: string) => {
+    const { choices: next, matched, kept } = chooseImages(some, choices, skin);
+    if ([...next].some(([f, c]) => choices.get(f)?.id !== c.id)) setHistory([...history, next]);
+    setNote(`${skin} ${matched}개 적용${kept > 0 ? ` · 직접 선택 ${kept}개 유지` : ''}`);
+    list.current?.focus();
+  };
+  const undo = () => {
+    setNote('');
+    setHistory((all) => (all.length > 1 ? all.slice(0, -1) : all));
+  };
+  const reset = () => {
+    setHistory([...history, NONE]);
+    setNote('초기화됨');
+    list.current?.focus();
+  };
+
+  const step = (by: 1 | -1) => {
+    if (!focused || !shown.includes(focused)) return;
+    const next = focused.options[focused.options.findIndex((o) => o.id === pickedOf(focused, choices)) + by];
+    if (next) choose(focused, next.id);
+  };
+
+  useRowKeys({ active, busy, list, find, shown, focused, setFocused, step, undo });
+
+  return (
+    <div className="tab" hidden={!active}>
+      {mixed && <p><b>새 충돌 {fresh}</b> · 이전 선택 {images.length - fresh}</p>}
+      <p className="muted">
+        기본: 아래쪽 스킨
+      </p>
+      <div className="filters">
+        <input ref={find} type="search" className="name" aria-label="찾기" placeholder="찾기" value={query} onChange={(e) => setQuery(e.target.value)} />
+        {mixed && <label><input type="checkbox" checked={onlyFresh} onChange={(e) => setOnlyFresh(e.target.checked)} /> 새 충돌만</label>}
+        <button type="button" disabled={busy || history.length === 1} onClick={undo}>되돌리기</button>
+        <button type="button" disabled={busy || choices.size === 0} onClick={reset}>초기화</button>
+        <span role="status">{note}</span>
+      </div>
+
+      <div ref={list} className="scroller conflicts images" tabIndex={0} role="group" aria-label="충돌한 이미지 목록">
+        {folders.map(({ folder, images: some }) => (
+          <section key={folder}>
+            <h3 title={folder}>
+              {place(folder)} <span className="muted">{some.length}개 일괄 선택</span>
+              {imageSkins(some, order).map((s) => <button key={s} type="button" title={s} disabled={busy} onClick={() => all(some, s)}>{s}</button>)}
+            </h3>
+            {some.map((i) => (
+              <div key={i.file} className={`image-row${i === focused ? ' focused' : ''}`} onClick={() => { setFocused(i); list.current?.focus(); }}>
+                <div className="file" title={i.file}>{mixed && !i.saved && <span className="fresh">새 충돌</span>}{nameOf(i.file)}</div>
+                <div className="image-options">
+                  {i.options.map((o) => (
+                    <button key={o.id} type="button" className="option" tabIndex={-1} disabled={busy} aria-pressed={o.id === pickedOf(i, choices)} title={o.skins.join(', ')} onClick={(e) => { e.stopPropagation(); choose(i, o.id); }}>
+                      <Near><Shown image={i} option={o} load={picture} /></Near>
+                      <small>{o.skins.join(', ')}</small>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </section>
+        ))}
+        {shown.length === 0 && <p className="muted none">검색 결과 없음</p>}
+      </div>
+
+      <div className="large" role="group" aria-label="크게 보기">
+        {focused?.options.map((o) => (
+          <button key={`${focused.file} ${o.id}`} type="button" className="option" disabled={busy} aria-pressed={o.id === pickedOf(focused, choices)} title={`${o.skins.join(', ')}\n${folderOf(focused.file)}`} onClick={() => choose(focused, o.id)}>
+            <Shown image={focused} option={o} load={picture} whole />
+            <small>{o.skins.join(', ')}</small>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** `whole` 이면 여러 장이 이어진 이미지를 모두, 아니면 첫 장만 그린다 */
+function Shown({ image, option, load, whole }: { image: ImageConflict; option: ImageConflict['options'][number]; load: Load; whole?: boolean }) {
+  return (
+    <PictureView id={`${image.file}\n${option.id}`} load={() => load(image, option)} whole={whole}>
+      <span>미리보기 없음<br />{nameOf(image.file)} · {kb(option.bytes)}</span>
+    </PictureView>
+  );
+}
