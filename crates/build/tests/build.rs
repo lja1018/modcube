@@ -82,7 +82,7 @@ fn lower_skin_wins_and_disabled_skin_is_left_out() {
   b.add("위", &[("hd/Same.json", "위"), ("hd/only.json", "위만")]);
   b.add("아래", &[("HD/same.json", "아래")]);
   b.add("꺼짐", &[("hd/same.json", "꺼짐"), ("hd/off.json", "x")]);
-  b.lib.set_enabled("꺼짐", false).unwrap();
+  b.lib.set_enabled(&["꺼짐"], false).unwrap();
   let mut seen = Vec::new();
   let r = built(b.builder.build(&b.lib, false, None, &AtomicBool::new(false), &mut |d, t| seen.push((d, t))).unwrap());
   assert_eq!((r.skins, r.files, r.overlapped, r.new_name), (2, 2, 1, true));
@@ -103,13 +103,13 @@ fn knows_whether_the_mod_matches_the_skins() {
   assert_eq!(b.state(), State::None);
   b.build().unwrap();
   assert_eq!(b.state(), State::Current);
-  b.lib.move_to("다", 0).unwrap();
+  b.lib.move_to(&["다"], 0).unwrap();
   assert_eq!(b.state(), State::Current, "겹치지 않는 스킨은 순서가 바뀌어도 결과가 같다");
-  b.lib.move_to("나", 0).unwrap();
+  b.lib.move_to(&["나"], 0).unwrap();
   assert_eq!(b.state(), State::Stale);
-  b.lib.move_to("가", 0).unwrap();
+  b.lib.move_to(&["가"], 0).unwrap();
   assert_eq!(b.state(), State::Current);
-  b.lib.set_enabled("다", false).unwrap();
+  b.lib.set_enabled(&["다"], false).unwrap();
   assert_eq!(b.state(), State::Stale);
 }
 
@@ -242,7 +242,7 @@ fn merges_strings_against_the_game_original() {
   b.add("맨 아래", &[(UI, &words("C", "나"))]);
   assert_eq!(b.build().unwrap().conflicts, 1);
   assert_eq!(b.read(UI), words("C", "나"));
-  b.lib.move_to("위", 1).unwrap();
+  b.lib.move_to(&["위"], 1).unwrap();
   assert_eq!(b.state(), State::Stale, "합친 파일은 가운데 스킨의 순서도 결과를 바꾼다");
 }
 
@@ -303,14 +303,14 @@ fn remembers_how_conflicts_were_solved() {
   // 앱을 다시 열고 스킨의 이름과 순서를 바꿔도 남아 있다
   b.builder = Builder::open(&b.dir.path().join("lib"));
   b.lib.rename("위", "새 이름").unwrap();
-  b.lib.move_to("아래", 0).unwrap();
+  b.lib.move_to(&["아래"], 0).unwrap();
   assert_eq!(known(&b.review()), solved);
 
   // 후보가 달라진 문구만 새 충돌이다. 스킨을 끄면 전에 해결한 대로 돌아온다
   b.add("셋째", &[(UI, &words("D", "다"))]);
   assert_eq!(known(&b.review()), [("enUS", None), ("koKR", saved(Some("다"), true))]);
   b.build().unwrap();
-  b.lib.set_enabled("셋째", false).unwrap();
+  b.lib.set_enabled(&["셋째"], false).unwrap();
   assert_eq!(known(&b.review())[0], solved[0]);
 }
 
@@ -457,17 +457,17 @@ fn remembers_images_until_they_change() {
 
   b.builder = Builder::open(&b.dir.path().join("lib"));
   b.lib.rename("위", "새 이름").unwrap();
-  b.lib.move_to("새 이름", 1).unwrap();
+  b.lib.move_to(&["새 이름"], 1).unwrap();
   let r = b.review();
   let old = r.images[0].saved.clone().unwrap();
   assert_eq!((old.id.as_ref(), old.hand), (Some(&r.images[0].options[1].id), true));
 
   b.add("셋째", &[(RUNE, "초록")]);
   assert_eq!(b.review().images[0].saved.clone().unwrap().id, old.id, "고른 이미지가 있으면 후보가 늘어도 그대로다");
-  b.lib.set_enabled("새 이름", false).unwrap();
+  b.lib.set_enabled(&["새 이름"], false).unwrap();
   assert!(b.review().images[0].saved.is_none(), "고른 이미지가 없어지면 새 충돌이다");
-  b.lib.set_enabled("새 이름", true).unwrap();
-  b.lib.set_enabled("셋째", false).unwrap();
+  b.lib.set_enabled(&["새 이름"], true).unwrap();
+  b.lib.set_enabled(&["셋째"], false).unwrap();
   assert!(b.review().images[0].saved.is_some());
 }
 
@@ -522,7 +522,7 @@ fn asks_about_parts_and_remembers_them() {
   assert_eq!((b.read(CHEST), b.state()), (format!("{root}{up}{down}]}}"), State::Current));
 
   // 순서를 바꿔도 같은 충돌이고, 내용이 바뀌면 새 충돌이다
-  b.lib.move_to("위", 1).unwrap();
+  b.lib.move_to(&["위"], 1).unwrap();
   let saved = b.review().parts[0].saved.clone().unwrap();
   assert_eq!((saved.id.as_deref(), saved.hand), (Some("both"), true));
   b.add("맨 아래", &[(CHEST, &chest(r#",{"id":4,"name":"vfx","v":4}"#))]);
@@ -635,7 +635,7 @@ fn asks_which_rune_sound_to_use() {
   assert_eq!(b.state(), State::Current);
 
   // 순서를 바꿔도 전에 고른 것을 기억한다. 그냥 둔 곳은 아래쪽 스킨을 따른다
-  b.lib.move_to("아래", 0).unwrap();
+  b.lib.move_to(&["아래"], 0).unwrap();
   assert_eq!(b.state(), State::Stale);
   let r = b.review();
   let saved = |n: usize| r.assets[n].saved.clone().unwrap();

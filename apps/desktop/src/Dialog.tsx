@@ -21,6 +21,8 @@ export function Dialog({ title, size, busy, onClose, children }: {
       className={size}
       aria-labelledby={id}
       onCancel={(e) => {
+        // 이 창 안에서 연 창의 것도 올라온다
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         if (!busy) onClose();
       }}

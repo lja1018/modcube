@@ -35,13 +35,13 @@ fn list_skins(lib: Shared) -> Reply<Vec<Skin>> {
 }
 
 #[tauri::command(async)]
-fn enable_skin(lib: Shared, name: &str, enabled: bool) -> Reply<()> {
-  with(&lib, |l| l.set_enabled(name, enabled))
+fn enable_skins(lib: Shared, names: Vec<String>, enabled: bool) -> Reply<()> {
+  with(&lib, |l| l.set_enabled(&names, enabled))
 }
 
 #[tauri::command(async)]
-fn move_skin(lib: Shared, name: &str, to: usize) -> Reply<()> {
-  with(&lib, |l| l.move_to(name, to))
+fn move_skins(lib: Shared, names: Vec<String>, to: usize) -> Reply<()> {
+  with(&lib, |l| l.move_to(&names, to))
 }
 
 #[tauri::command(async)]
@@ -65,8 +65,8 @@ fn set_skin_picture(lib: Shared, name: &str, path: PathBuf) -> Reply<()> {
 }
 
 #[tauri::command(async)]
-fn delete_skin(lib: Shared, name: &str) -> Reply<()> {
-  with(&lib, |l| l.delete(name))
+fn delete_skins(lib: Shared, names: Vec<String>) -> Reply<()> {
+  with(&lib, |l| l.delete(&names))
 }
 
 #[tauri::command(async)]
@@ -255,13 +255,13 @@ pub fn run() {
     })
     .invoke_handler(tauri::generate_handler![
       list_skins,
-      enable_skin,
-      move_skin,
+      enable_skins,
+      move_skins,
       rename_skin,
       describe_skin,
       skin_picture,
       set_skin_picture,
-      delete_skin,
+      delete_skins,
       open_skin_folder,
       inspect_import,
       commit_import,

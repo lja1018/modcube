@@ -20,13 +20,13 @@ function pictureOf(got: ArrayBuffer): Picture | null {
 
 export const tauriBackend: Backend = {
   list: () => invoke('list_skins'),
-  enable: (name, enabled) => invoke('enable_skin', { name, enabled }),
-  move: (name, to) => invoke('move_skin', { name, to }),
+  enable: (names, enabled) => invoke('enable_skins', { names, enabled }),
+  move: (names, to) => invoke('move_skins', { names, to }),
   rename: (name, newName) => invoke('rename_skin', { name, newName }),
   describe: (name, description) => invoke('describe_skin', { name, description }),
   picture: async (name) => new Blob([await invoke<ArrayBuffer>('skin_picture', { name })]),
   setPicture: (name, path) => invoke('set_skin_picture', { name, path }),
-  remove: (name) => invoke('delete_skin', { name }),
+  remove: (names) => invoke('delete_skins', { names }),
   openFolder: (name) => invoke('open_skin_folder', { name }),
   contents: (name) => invoke('skin_contents', { name }),
   exclude: (name, parts, out) => invoke('exclude_parts', { name, parts, out }),

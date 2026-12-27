@@ -266,6 +266,10 @@ impl Library {
     self.items.iter().position(|i| name::key(&i.name) == k).ok_or_else(|| Error(format!("{skin} 스킨을 찾을 수 없습니다. 새로고침을 눌러 주세요")))
   }
 
+  fn indexes(&self, skins: &[impl AsRef<str>]) -> Result<HashSet<usize>> {
+    skins.iter().map(|s| self.index(s.as_ref())).collect()
+  }
+
   /// 목록에 있는 스킨의 폴더. 화면에서 받은 이름을 그대로 경로로 쓰지 않는다
   pub fn folder(&self, skin: &str) -> Result<PathBuf> {
     let dir = self.skins().join(&self.items[self.index(skin)?].name);
@@ -339,18 +343,20 @@ impl Library {
     })
   }
 
-  pub fn set_enabled(&mut self, skin: &str, enabled: bool) -> Result<()> {
-    let i = self.index(skin)?;
-    self.update(|items| items[i].enabled = enabled)
+  /// 하나라도 없으면 아무것도 바꾸지 않는다
+  pub fn set_enabled(&mut self, skins: &[impl AsRef<str>], enabled: bool) -> Result<()> {
+    let picked = self.indexes(skins)?;
+    self.update(|items| picked.iter().for_each(|&i| items[i].enabled = enabled))
   }
 
-  /// `to` 는 옮긴 뒤의 자리 (0 이 맨 위)
-  pub fn move_to(&mut self, skin: &str, to: usize) -> Result<()> {
-    let from = self.index(skin)?;
-    let to = to.min(self.items.len() - 1);
+  /// 목록 순서를 지키며 한데 모아 옮긴다. `to` 는 나머지 중 몇 개가 그 위에 오는지 (0 이 맨 위)
+  pub fn move_to(&mut self, skins: &[impl AsRef<str>], to: usize) -> Result<()> {
+    let picked = self.indexes(skins)?;
     self.update(|items| {
-      let it = items.remove(from);
-      items.insert(to, it);
+      let (moving, mut rest): (Vec<_>, Vec<_>) = items.drain(..).enumerate().partition(|(i, _)| picked.contains(i));
+      let to = to.min(rest.len());
+      rest.splice(to..to, moving);
+      items.extend(rest.into_iter().map(|(_, it)| it));
     })
   }
 
@@ -404,10 +410,15 @@ impl Library {
     fs::rename(&tmp, &new).at("그림 저장", &new)
   }
 
-  pub fn delete(&mut self, skin: &str) -> Result<()> {
-    let i = self.index(skin)?;
-    (self.discard)(&self.folder(skin)?)?;
-    self.update(|items| drop(items.remove(i)))
+  /// 하나라도 없으면 아무것도 지우지 않는다. 지우다가 실패하면 거기서 멈추고, 이미 지운 스킨은 목록에서도 빠져 있다
+  pub fn delete(&mut self, skins: &[impl AsRef<str>]) -> Result<()> {
+    let folders = skins.iter().map(|s| self.folder(s.as_ref())).collect::<Result<Vec<_>>>()?;
+    for (skin, folder) in skins.iter().zip(folders) {
+      let i = self.index(skin.as_ref())?;
+      (self.discard)(&folder)?;
+      self.update(|items| drop(items.remove(i)))?;
+    }
+    Ok(())
   }
 
   /// 받은 것 안에서 스킨을 찾는다. 넣거나(`import`) 그만둘(`cancel`) 때까지 후보를 기억한다

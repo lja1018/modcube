@@ -7,6 +7,7 @@ import { GameNeededDialog } from './GameNeededDialog.tsx';
 import { ImportDialog } from './ImportDialog.tsx';
 import { useOriginals } from './Originals.tsx';
 import { moved } from './order.ts';
+import { SettingsDialog } from './SettingsDialog.tsx';
 import { SkinTable, type Action } from './SkinTable.tsx';
 
 interface Notice {
@@ -35,6 +36,9 @@ export function App({ backend }: { backend: Backend }) {
   const [asking, setAsking] = useState<Asking | null>(null);
   const [needing, setNeeding] = useState<NeedingGame | null>(null);
   const [open, setOpen] = useState<{ action: Action; skin: Skin } | null>(null);
+  const [deleting, setDeleting] = useState<string[] | null>(null);
+  const [settings, setSettings] = useState(false);
+  const [building, setBuilding] = useState(false);
   const [hover, setHover] = useState(false);
 
   const noticeId = useRef(0);
@@ -156,13 +160,13 @@ export function App({ backend }: { backend: Backend }) {
     else setOpen({ action, skin });
   };
 
-  const enable = (name: string, enabled: boolean) => {
-    setSkins((all) => all && all.map((s) => (s.name === name ? { ...s, enabled } : s)));
-    void runOrSay(() => backend.enable(name, enabled));
+  const enable = (names: string[], enabled: boolean) => {
+    setSkins((all) => all && all.map((s) => (names.includes(s.name) ? { ...s, enabled } : s)));
+    void runOrSay(() => backend.enable(names, enabled));
   };
-  const move = (name: string, to: number) => {
-    setSkins((all) => all && moved(all, all.findIndex((s) => s.name === name), to));
-    void runOrSay(() => backend.move(name, to));
+  const move = (names: string[], to: number) => {
+    setSkins((all) => all && moved(all, (s) => names.includes(s.name), to));
+    void runOrSay(() => backend.move(names, to));
   };
 
   const close = () => setOpen(null);
@@ -180,6 +184,9 @@ export function App({ backend }: { backend: Backend }) {
         </button>
         <button type="button" onClick={() => void runOrSay()}>
           새로고침
+        </button>
+        <button type="button" disabled={!status || building} onClick={() => setSettings(true)}>
+          설정
         </button>
         <span className="muted" role="status">
           {checking ? `${checking} 확인 중…` : skins && skins.length > 0 && `스킨 ${skins.length}개 중 ${skins.filter((s) => s.enabled).length}개 적용`}
@@ -207,9 +214,8 @@ export function App({ backend }: { backend: Backend }) {
           </p>
         </main>
       )}
-      {skins && skins.length > 0 && <p className="guide">스킨에 지정한 순서대로 적용합니다.</p>}
-      {skins && skins.length > 0 && <SkinTable skins={skins} onEnable={enable} onMove={move} onAction={act} />}
-      {skins && skins.length > 0 && status && <BuildPanel backend={backend} status={status} on={skins.filter((s) => s.enabled).map((s) => s.name)} run={run} say={say} originals={originals} />}
+      {skins && skins.length > 0 && <SkinTable skins={skins} onEnable={enable} onMove={move} onDelete={setDeleting} onAction={act} />}
+      {skins && skins.length > 0 && status && <BuildPanel backend={backend} status={status} on={skins.filter((s) => s.enabled).map((s) => s.name)} run={run} say={say} chooseGame={chooseGame} onBusy={setBuilding} originals={originals} />}
 
       {hover && <div className="drop-here">놓으면 추가</div>}
 
@@ -247,15 +253,18 @@ export function App({ backend }: { backend: Backend }) {
           onSave={(t) => run(() => backend.describe(open.skin.name, t))}
         />
       )}
-      {open?.action === 'delete' && (
+      {deleting && (
         <DeleteDialog
-          name={open.skin.name}
-          onClose={close}
+          names={deleting}
+          onClose={() => setDeleting(null)}
           onDelete={() => {
-            close();
-            void runOrSay(() => backend.remove(open.skin.name));
+            setDeleting(null);
+            void runOrSay(() => backend.remove(deleting));
           }}
         />
+      )}
+      {settings && status && (
+        <SettingsDialog backend={backend} status={status} run={run} chooseGame={chooseGame} originals={originals} onClose={() => setSettings(false)} />
       )}
       {open?.action === 'overlaps' && <OverlapDialog skin={open.skin} onClose={close} />}
       {open?.action === 'contents' && <ContentsDialog backend={backend} name={open.skin.name} run={run} onClose={close} />}

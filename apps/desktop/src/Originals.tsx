@@ -37,6 +37,15 @@ export function useOriginals(backend: Backend, game: ModStatus['game']): Origina
 
 const size = (bytes: number) => `${Math.max(1, Math.round(bytes / 1e6))}MB`;
 
+/** 지금 버전의 원본이 없는지. 다시 읽는 동안에는 전의 답을 그대로 둔다 */
+export function useMissing({ info }: OriginalsState): boolean {
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    if (info) setMissing(!info.kept.some((k) => k.version === info.current));
+  }, [info]);
+  return missing;
+}
+
 /** 게임 폴더 아래 한 줄. 누르면 버전별로 볼 수 있다 */
 export function OriginalsLine({ state }: { state: OriginalsState }) {
   const [open, setOpen] = useState(false);
