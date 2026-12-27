@@ -34,7 +34,7 @@ D2R(디아블로 2 레저렉션) 스킨 여러 개를 합쳐 모드 하나로 �
 - `main`·`develop` 에 직접 커밋하지 않는다. 버전 커밋도 예외가 아니다
 - 커밋은 작업 단위로 끊는다. 코드와 문서도 섞지 않는다
 - 작업 브랜치에서는 루트 `package.json` 의 `version` 을 건드리지 않는다
-- 릴리스 자동화는 아직 없다. PR 검사: `ci.yml` = 테스트·타입 검사·화면 빌드, `rust.yml` = Rust 가 바뀐 PR 만 Windows 에서 cargo test, `windows-build.yml` = PR 에 `windows-build` 이름표를 붙이면 시험용 실행 파일(artifact). 설치 없이 `modcube.exe` 하나로 쓴다
+- 릴리스 자동화는 아직 없다. PR 검사: `ci.yml` = 테스트·타입 검사·화면 빌드, `rust.yml` = Rust 가 바뀐 PR 만 Windows 에서 cargo test, `windows-build.yml` = PR 에 `windows-build` 이름표를 붙이면 시험용 실행 파일(artifact). 설치 없이 `modcube.exe` 하나로 쓴다. 두 Windows 작업은 `rust-cache.yml` 이 `develop` 머지 때 만들어 둔 라이브러리 캐시를 읽는다
 
 ## 명령
 
