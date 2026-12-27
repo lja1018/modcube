@@ -5,18 +5,25 @@
 mod json;
 mod strings;
 
-pub use strings::{is_strings, strings};
+pub use strings::{is_strings, settled, strings};
+
+use serde::Serialize;
+use std::collections::HashMap;
+
+/// 충돌에서 고른 값. `Merged::conflicts` 의 몇 번째인지 → 넣을 값. 없는 것은 아래쪽 스킨의 값을 쓴다
+pub type Picks = HashMap<usize, String>;
 
 /// 합친 결과
 #[derive(Debug)]
 pub struct Merged {
   pub bytes: Vec<u8>,
-  /// 여러 스킨이 같은 곳을 다르게 바꾼 곳. 결과에는 아래쪽 스킨의 값이 들어 있다
-  pub conflicts: Vec<Conflict>,
+  /// 여러 스킨이 같은 곳을 다르게 바꾼 곳. 입력이 같으면 고른 값과 상관없이 늘 같은 순서다
+  pub conflicts: Vec<Cell>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Conflict {
+/// 스킨이 바꾼 문구 하나의 언어 하나
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Cell {
   /// 문구의 이름 (`Key`)
   pub key: String,
   /// 언어 (`koKR` 등)

@@ -1,8 +1,8 @@
 //! 문자열(`local/lng/strings/*.json`) 병합. 문구 하나의 언어 하나를 한 칸으로 보고 칸마다 비교한다.
 
 use crate::{
-  Broken, Conflict, Merged,
-  json::{Entry, Table, read, same, value},
+  Broken, Cell, Merged, Picks,
+  json::{Entry, Table, quote, read, same, value},
 };
 use std::{
   borrow::Cow,
@@ -30,9 +30,21 @@ pub fn is_strings(rel: &str) -> bool {
   name.is_some_and(|n| n.ends_with(".json") && !n.contains('/'))
 }
 
-/// 여러 스킨의 같은 문자열 파일을 합친다. `skins` 는 목록 순서대로이고, 같은 칸을 다르게 바꿨으면 뒤(아래쪽)의 것을 쓴다.
+/// 여러 스킨의 같은 문자열 파일을 합친다. `skins` 는 목록 순서대로이고, 같은 칸을 다르게 바꿨으면 `picks` 의 값을, 고르지 않았으면 뒤(아래쪽)의 것을 쓴다.
 /// `original` 은 게임 원본. 게임에 없는 파일이면 None
-pub fn strings(original: Option<&[u8]>, skins: &[&[u8]]) -> Result<Merged, Broken> {
+pub fn strings(original: Option<&[u8]>, skins: &[&[u8]], picks: &Picks) -> Result<Merged, Broken> {
+  let (bytes, out) = merge(original, skins, picks)?;
+  Ok(Merged { bytes, conflicts: out.conflicts })
+}
+
+/// 충돌 없이 합쳐진 칸. 한 스킨만 바꿨거나, 여러 스킨이 똑같이 바꾼 곳이다
+pub fn settled(original: Option<&[u8]>, skins: &[&[u8]]) -> Result<Vec<Cell>, Broken> {
+  let picks = Picks::new();
+  let (_, out) = merge(original, skins, &picks)?;
+  Ok(out.settled.into_iter().map(|(key, field, original, wanted)| cell(skins.len(), key, field, original, &wanted)).collect())
+}
+
+fn merge<'a>(original: Option<&'a [u8]>, skins: &[&'a [u8]], picks: &'a Picks) -> Result<(Vec<u8>, Output<'a>), Broken> {
   let base_text = original.map_or(Ok(EMPTY), |b| text(b, None))?;
   let base = table(base_text, None)?;
   let mut tables = Vec::with_capacity(skins.len());
@@ -41,30 +53,31 @@ pub fn strings(original: Option<&[u8]>, skins: &[&[u8]]) -> Result<Merged, Broke
   }
 
   let (changed, added) = compare(&base, &tables);
-  let mut out = Output { skins: skins.len(), conflicts: Vec::new(), edits: Vec::new() };
+  let mut out = Output { skins: skins.len(), picks, conflicts: Vec::new(), settled: Vec::new() };
+  let mut edits: Vec<Edit> = Vec::new();
   let line = if base_text.contains("\r\n") { "\r\n" } else { "\n" };
-  for ((n, name), wanted) in &changed {
-    let entry = &base.entries[*n];
-    let field = entry.fields.iter().find(|f| f.name == *name);
+  for ((n, name), wanted) in changed {
+    let entry = &base.entries[n];
+    let field = entry.fields.iter().find(|f| f.name == name);
     let raw = out.pick(entry.key, name, field.map(|f| f.raw), wanted);
     match field {
-      Some(f) => out.edits.push((f.at.start, f.at.end, raw.into())),
-      None => out.edits.push((entry.last, entry.last, format!(",{line}    \"{name}\": {raw}"))),
+      Some(f) => edits.push((f.at.start, f.at.end, raw)),
+      None => edits.push((entry.last, entry.last, format!(",{line}    \"{name}\": {raw}").into())),
     }
   }
 
   let at = base.entries.last().map_or(base.start, |e| e.end);
-  for (n, a) in added.iter().enumerate() {
+  for (n, a) in added.into_iter().enumerate() {
     let comma = if n == 0 && base.entries.is_empty() { "" } else { "," };
     let mut item = format!("{comma}{line}  {{{line}    \"id\": {},{line}    \"Key\": {}", a.id, a.key);
-    for (name, wanted) in &a.cells {
+    for (name, wanted) in a.cells {
       let raw = out.pick(a.key, name, None, wanted);
       item += &format!(",{line}    \"{name}\": {raw}");
     }
     item += &format!("{line}  }}");
-    out.edits.push((at, at, item));
+    edits.push((at, at, item.into()));
   }
-  Ok(Merged { bytes: apply(base_text, out.edits), conflicts: out.conflicts })
+  Ok((apply(base_text, edits), out))
 }
 
 fn text(bytes: &[u8], skin: Option<usize>) -> Result<&str, Broken> {
@@ -148,35 +161,46 @@ fn want<'a>(wanted: &mut Wanted<'a>, skin: usize, raw: &'a str) {
   }
 }
 
-struct Output {
+/// 원문에서 (시작, 끝) 자리를 이 글로 바꾼다
+type Edit<'a> = (usize, usize, Cow<'a, str>);
+/// (문구 이름, 언어, 원본, 스킨들의 값)
+type Settled<'a> = (&'a str, &'a str, Option<&'a str>, Wanted<'a>);
+
+struct Output<'a> {
   skins: usize,
-  conflicts: Vec<Conflict>,
-  /// 원문에서 (시작, 끝) 자리를 이 글로 바꾼다
-  edits: Vec<(usize, usize, String)>,
+  picks: &'a Picks,
+  conflicts: Vec<Cell>,
+  /// 볼 때만 필요하고 수가 많아, 글자로 풀지 않고 둔다
+  settled: Vec<Settled<'a>>,
 }
 
-impl Output {
-  /// 넣을 값을 고른다. 스킨끼리 다르면 부딪힌 곳으로 적어 둔다
-  fn pick<'a>(&mut self, key: &str, field: &str, original: Option<&str>, wanted: &Wanted<'a>) -> &'a str {
+impl<'a> Output<'a> {
+  /// 넣을 값의 원문을 고른다. 스킨끼리 다르면 충돌로 적어 둔다
+  fn pick(&mut self, key: &'a str, field: &'a str, original: Option<&'a str>, wanted: Wanted<'a>) -> Cow<'a, str> {
     let winner = wanted[wanted.len() - 1].1;
-    if wanted.iter().any(|(_, raw)| !same(raw, winner)) {
-      let mut values = vec![None; self.skins];
-      for (skin, raw) in wanted {
-        values[*skin] = Some(value(raw).into_owned());
-      }
-      self.conflicts.push(Conflict {
-        key: value(key).into_owned(),
-        field: field.into(),
-        original: original.map(|o| value(o).into_owned()),
-        values,
-      });
+    if wanted.iter().all(|(_, raw)| same(raw, winner)) {
+      self.settled.push((key, field, original, wanted));
+      return winner.into();
     }
-    winner
+    let picked = self.picks.get(&self.conflicts.len());
+    self.conflicts.push(cell(self.skins, key, field, original, &wanted));
+    let Some(text) = picked else { return winner.into() };
+    // 있던 값을 골랐으면 `\uE01D` 같은 표기까지 그대로 쓴다
+    let known = wanted.iter().rev().map(|(_, raw)| *raw).chain(original).find(|raw| value(raw) == *text);
+    known.map_or_else(|| quote(text).into(), Cow::Borrowed)
   }
 }
 
+fn cell(skins: usize, key: &str, field: &str, original: Option<&str>, wanted: &Wanted) -> Cell {
+  let mut values = vec![None; skins];
+  for (skin, raw) in wanted {
+    values[*skin] = Some(value(raw).into_owned());
+  }
+  Cell { key: value(key).into_owned(), field: field.into(), original: original.map(|o| value(o).into_owned()), values }
+}
+
 /// 바뀐 자리만 고치고 나머지는 원문 그대로 둔다
-fn apply(text: &str, mut edits: Vec<(usize, usize, String)>) -> Vec<u8> {
+fn apply(text: &str, mut edits: Vec<Edit>) -> Vec<u8> {
   // 같은 자리에 끼워 넣는 것끼리는 넣은 순서를 지킨다
   edits.sort_by_key(|e| (e.0, e.1));
   let mut out = Vec::with_capacity(text.len() + edits.iter().map(|e| e.2.len()).sum::<usize>());
