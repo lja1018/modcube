@@ -62,10 +62,18 @@ let kept: Originals['kept'] = [];
 const originals = (): Originals => ({ current: mod.game && '3.4.95032', missing: 0, kept, error: null });
 let built = '';
 let cancelled = false;
-/** 모드를 만들면 충돌 해결을 저장한다. 스킨을 켜거나 끄면 후보가 달라진 문구만 새 충돌이 된다 */
+/** 모드를 만들면 충돌 해결을 저장한다. 스킨을 켜거나 꺼서 고른 것이 없어진 곳만 새 충돌이 된다 */
 const solved = new Map<string, { text: string | null; hand: boolean }>();
 const idOf = (file: string, { key, field, original, values }: Cells['cells'][number]) =>
   JSON.stringify([file, key, field, original, [...new Set(values.filter((v) => v !== null))].sort()]);
+/** 같은 충돌이면 전에 한 대로, 후보가 달라졌으면 같은 곳에서 고른 것이 아직 있을 때만 그대로 */
+const recall = <T>(from: Map<string, T>, id: string, place: string, offered: (old: T) => boolean): T | null => {
+  const last = from.get(place);
+  return from.get(id) ?? (last && offered(last) ? last : null);
+};
+const wordPlace = (file: string, c: Cells['cells'][number]) => JSON.stringify([file, c.key, c.field]);
+const partPlace = (p: PartConflict) => JSON.stringify([p.file, p.item, p.field]);
+const offers = (options: { id: string }[]) => (old: { id: string | null } | null) => old !== null && old.id !== 'both' && options.some((o) => o.id === old.id);
 const chosen = () => mod.name + JSON.stringify(skins.filter((s) => s.enabled).map((s) => s.name)) + JSON.stringify(custom);
 
 /** 문구를 바꾸는 가짜 스킨. 이름과 순서는 화면에서 바뀌므로 파일 수로 알아본다 */
@@ -118,7 +126,7 @@ const imageConflicts = (): ImageConflict[] => {
     const options = on.filter((s) => kinds.includes(s.files)).map((s) => ({ id: String(s.files), skins: [s.name], bytes }));
     if (options.length < 2) return [];
     const image: ImageConflict = { file, options, base: options.at(-1)!.id, saved: null };
-    return [{ ...image, saved: imageOf.get(imageId(image)) ?? null }];
+    return [{ ...image, saved: recall(imageOf, imageId(image), image.file, offers(options)) }];
   };
   return [
     ...RUNES.flatMap((r, n) => clash(`hd/global/ui/items/misc/rune/${r}_rune.sprite`, n < 6 ? [20, 21, 22] : [20, 21], 48_100)),
@@ -174,7 +182,7 @@ const partConflicts = (): PartConflict[] => {
     const at = counts.get(file) ?? 0;
     counts.set(file, at + 1);
     const part: PartConflict = { file, at, item, field, options, base, saved: null };
-    return [{ ...part, saved: partOf.get(partId(part)) ?? null }];
+    return [{ ...part, saved: recall(partOf, partId(part), partPlace(part), offers(options)) }];
   };
   const effect = (name: string, y: number) => ({ kind: 'value' as const, value: { type: 'Entity', name: 'vfx', components: [{ type: 'VfxDefinitionComponent', filename: `data/hd/vfx/${name}.particles` }, { type: 'TransformDefinitionComponent', position: { x: 0, y, z: 0 } }] } });
   const chests = ['chests/wood_chest', 'chests/large_chest', 'chests/jungle_chest', 'chests/tomb_chest', 'caskets/casket', 'caskets/tomb'];
@@ -205,7 +213,7 @@ const assetConflicts = (): AssetConflict[] => {
     if (own) options.push({ id: own, skins: [], custom: true });
     if (options.length < 2) return [];
     const asset: AssetConflict = { file, rune, options, base: options.at(-1)!.id, saved: null };
-    return [{ ...asset, saved: assetOf.get(assetId(asset)) ?? null }];
+    return [{ ...asset, saved: recall(assetOf, assetId(asset), asset.file, offers(options)) }];
   };
   return [
     ...RUNES.flatMap((_, n) => clash(`rune${n + 1}`, n + 1, { 40: n < 20 ? '520' : '780', ...(n >= 14 && { 41: '260' }) }, soundOf(custom.sounds, n + 1)?.id)),
@@ -317,7 +325,7 @@ export const demoBackend: Backend = {
       for (const { file, cells } of conflicts) {
         saved[file] = {};
         cells.forEach((c, n) => {
-          const old = solved.get(idOf(file, c));
+          const old = recall(solved, idOf(file, c), wordPlace(file, c), (o) => o.text !== null && [c.original, ...c.values].includes(o.text));
           if (old) saved[file]![n] = old;
         });
       }
@@ -328,10 +336,11 @@ export const demoBackend: Backend = {
       await new Promise((r) => setTimeout(r, 60));
       if (cancelled) throw '모드 만들기를 취소했습니다. 쓰던 모드는 그대로입니다';
     }
-    for (const { file, cells } of conflicts) cells.forEach((c, n) => solved.set(idOf(file, c), picks?.files[file]?.[n] ?? { text: null, hand: false }));
-    for (const i of images) imageOf.set(imageId(i), picks?.images[i.file] ?? { id: null, hand: false });
-    for (const p of parts) partOf.set(partId(p), picks?.parts[p.file]?.[p.at] ?? { id: null, hand: false });
-    for (const a of assets) assetOf.set(assetId(a), picks?.assets[a.file] ?? { id: null, hand: false });
+    const none = { id: null, hand: false };
+    for (const { file, cells } of conflicts) cells.forEach((c, n) => [idOf(file, c), wordPlace(file, c)].forEach((k) => solved.set(k, picks?.files[file]?.[n] ?? { text: null, hand: false })));
+    for (const i of images) [imageId(i), i.file].forEach((k) => imageOf.set(k, picks?.images[i.file] ?? none));
+    for (const p of parts) [partId(p), partPlace(p)].forEach((k) => partOf.set(k, picks?.parts[p.file]?.[p.at] ?? none));
+    for (const a of assets) [assetId(a), a.file].forEach((k) => assetOf.set(k, picks?.assets[a.file] ?? none));
     mod = { ...mod, canRestore: built !== '' };
     const newName = built === '';
     built = chosen();

@@ -1,5 +1,5 @@
-use crate::{AssetConflict, Cells, ImageConflict, PartConflict, Pick, Picks, assets, images, plan::Fnv};
-use modcube_merge::Cell;
+use crate::{AssetConflict, Cells, ImageConflict, PartConflict, IdPick, Picks, assets, images, plan::Fnv};
+use modcube_merge::{Cell, PartKind};
 use modcube_skins::{Error, IoContext, Result, key};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -27,42 +27,81 @@ pub struct SavedPick {
 /// 모드에 넣은 것. 충돌 → 고른 글자
 pub(crate) type Used = BTreeMap<String, Option<String>>;
 
+/// 한 곳에서 마지막으로 고른 것. 스킨이 업데이트되어 후보가 달라졌어도, 고른 것이 아직 있으면 그대로 쓴다
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Last {
+  text: String,
+  hand: bool,
+  /// 후보에 없던 글자를 직접 쓴 것. 스킨이 바뀌어도 없어지지 않는다
+  own: bool,
+}
+
+/// 모드를 만들 때 저장할 것
+pub(crate) struct Solved {
+  pub saved: BTreeMap<String, Saved>,
+  /// 곳 → 고른 것. 고르지 않고 그냥 둔 곳은 None 이고, 전에 고른 것을 잊는다
+  last: BTreeMap<String, Option<Last>>,
+}
+
 /// 저장해 둔 충돌 해결. 지금 안 나오는 충돌도 남겨 두어, 껐던 스킨을 다시 켜면 그대로 쓴다
 pub(crate) struct Choices {
   file: PathBuf,
   saved: BTreeMap<String, Saved>,
+  last_file: PathBuf,
+  last: BTreeMap<String, Last>,
+}
+
+fn read<T: Default + for<'a> Deserialize<'a>>(file: &Path) -> T {
+  fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn write(file: &Path, all: &impl Serialize) -> Result<()> {
+  let tmp = file.with_extension("json.tmp");
+  fs::write(&tmp, serde_json::to_vec_pretty(all).map_err(|e| Error(e.to_string()))?).at("충돌에서 고른 것 저장", &tmp)?;
+  fs::rename(&tmp, file).at("충돌에서 고른 것 저장", file)
 }
 
 impl Choices {
   pub fn open(root: &Path) -> Self {
-    let file = root.join("choices.json");
-    let saved = fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    Choices { file, saved }
+    let (file, last_file) = (root.join("choices.json"), root.join("last-choices.json"));
+    Choices { saved: read(&file), last: read(&last_file), file, last_file }
   }
 
   /// 파일 → 몇 번째 충돌인지 → 전에 해결한 방법. 없는 것은 새 충돌이다
   pub fn known(&self, conflicts: &[Cells]) -> HashMap<String, HashMap<usize, Saved>> {
-    let of = |c: &Cells| ids(c).into_iter().enumerate().filter_map(|(n, id)| Some((n, self.saved.get(&id)?.clone()))).collect();
+    let of = |c: &Cells| {
+      let all = ids(c).into_iter().zip(cell_places(c)).zip(&c.cells).enumerate();
+      all.filter_map(|(n, ((id, place), cell))| Some((n, self.find(&id, place.as_deref(), |t| offers(cell, t))?))).collect()
+    };
     conflicts.iter().map(|c| (c.file.clone(), of(c))).collect()
   }
 
   pub fn known_image(&self, conflict: &ImageConflict) -> Option<SavedPick> {
-    self.known_id(&images::id(conflict))
+    self.pick(&images::id(conflict), Some(&image_place(conflict)), |id| conflict.options.iter().any(|o| o.id == id))
   }
 
   pub fn known_asset(&self, conflict: &AssetConflict) -> Option<SavedPick> {
-    self.known_id(&assets::id(conflict))
+    self.pick(&assets::id(conflict), Some(&asset_place(conflict)), |id| conflict.options.iter().any(|o| o.id == id))
   }
 
   pub fn fill_parts(&self, parts: &mut [PartConflict]) {
-    let ids = part_ids(parts);
-    for (p, id) in parts.iter_mut().zip(ids) {
-      p.saved = self.known_id(&id);
+    let all = part_ids(parts).into_iter().zip(part_places(parts));
+    for (p, (id, place)) in parts.iter_mut().zip(all) {
+      // '둘 다 넣기' 는 후보가 달라지면 들어가는 것도 달라지므로 다시 고른다
+      p.saved = self.pick(&id, place.as_deref(), |id| p.options.iter().any(|o| o.id == id && !matches!(o.kind, PartKind::Both)));
     }
   }
 
-  fn known_id(&self, id: &str) -> Option<SavedPick> {
-    self.saved.get(id).map(|s| SavedPick { id: s.text.clone(), hand: s.hand })
+  fn pick(&self, id: &str, place: Option<&str>, offered: impl Fn(&str) -> bool) -> Option<SavedPick> {
+    self.find(id, place, offered).map(|s| SavedPick { id: s.text, hand: s.hand })
+  }
+
+  /// 똑같은 충돌이면 전에 한 대로. 후보가 달라졌으면 이곳에서 마지막으로 고른 것이 아직 있을 때만 그것을 쓴다
+  fn find(&self, id: &str, place: Option<&str>, offered: impl Fn(&str) -> bool) -> Option<Saved> {
+    self.saved.get(id).cloned().or_else(|| {
+      let last = self.last.get(place?).filter(|l| l.own || offered(&l.text))?;
+      Some(Saved { text: Some(last.text.clone()), hand: last.hand })
+    })
   }
 
   /// 모드에 넣었던 것이 지금 저장된 것과 같은지
@@ -70,46 +109,101 @@ impl Choices {
     used.iter().all(|(id, text)| self.saved.get(id).is_some_and(|s| s.text == *text))
   }
 
-  pub fn save(&mut self, made: BTreeMap<String, Saved>) -> Result<()> {
-    if made.iter().all(|(id, s)| self.saved.get(id) == Some(s)) {
-      return Ok(());
+  pub fn save(&mut self, made: Solved) -> Result<()> {
+    if made.saved.iter().any(|(id, s)| self.saved.get(id) != Some(s)) {
+      let mut next = self.saved.clone();
+      next.extend(made.saved);
+      write(&self.file, &next)?;
+      self.saved = next;
     }
-    let mut next = self.saved.clone();
-    next.extend(made);
-    let tmp = self.file.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_vec_pretty(&next).map_err(|e| Error(e.to_string()))?).at("충돌에서 고른 것 저장", &tmp)?;
-    fs::rename(&tmp, &self.file).at("충돌에서 고른 것 저장", &self.file)?;
-    self.saved = next;
+    if made.last.iter().any(|(place, l)| self.last.get(place) != l.as_ref()) {
+      let mut next = self.last.clone();
+      for (place, last) in made.last {
+        match last {
+          Some(l) => drop(next.insert(place, l)),
+          None => drop(next.remove(&place)),
+        }
+      }
+      write(&self.last_file, &next)?;
+      self.last = next;
+    }
     Ok(())
   }
 }
 
 /// 이번에 나온 충돌을 모두, 고르지 않은 곳까지 저장할 모양으로 바꾼다
-pub(crate) fn made(conflicts: &[Cells], images: &[ImageConflict], parts: &[PartConflict], sounds: &[AssetConflict], picks: Option<&Picks>) -> BTreeMap<String, Saved> {
-  let mut all = BTreeMap::new();
+pub(crate) fn made(conflicts: &[Cells], images: &[ImageConflict], parts: &[PartConflict], sounds: &[AssetConflict], picks: Option<&Picks>) -> Solved {
+  let mut all = Solved { saved: BTreeMap::new(), last: BTreeMap::new() };
+  let mut add = |id: String, place: Option<String>, picked: Option<(&str, bool)>, own: bool| {
+    if let Some(place) = place {
+      all.last.insert(place, picked.map(|(text, hand)| Last { text: text.into(), hand, own }));
+    }
+    all.saved.insert(id, Saved { text: picked.map(|(text, _)| text.into()), hand: picked.is_some_and(|(_, hand)| hand) });
+  };
+  let id_pick = |p: &'_ IdPick| (p.id.clone(), p.hand);
   for c in conflicts {
     let picked = picks.and_then(|p| p.files.get(&c.file));
-    for (n, id) in ids(c).into_iter().enumerate() {
-      let saved = match picked.and_then(|p| p.get(&n)) {
-        Some(Pick { text, hand }) => Saved { text: Some(text.clone()), hand: *hand },
-        None => Saved { text: None, hand: false },
-      };
-      all.insert(id, saved);
+    for (n, ((id, place), cell)) in ids(c).into_iter().zip(cell_places(c)).zip(&c.cells).enumerate() {
+      let pick = picked.and_then(|p| p.get(&n));
+      add(id, place, pick.map(|p| (p.text.as_str(), p.hand)), pick.is_some_and(|p| !offers(cell, &p.text)));
     }
   }
   for c in images {
-    let picked = picks.and_then(|p| p.images.get(&c.file));
-    all.insert(images::id(c), Saved { text: picked.map(|p| p.id.clone()), hand: picked.is_some_and(|p| p.hand) });
+    let picked = picks.and_then(|p| p.images.get(&c.file)).map(id_pick);
+    add(images::id(c), Some(image_place(c)), picked.as_ref().map(|(id, hand)| (id.as_str(), *hand)), false);
   }
   for c in sounds {
-    let picked = picks.and_then(|p| p.assets.get(&c.file));
-    all.insert(assets::id(c), Saved { text: picked.map(|p| p.id.clone()), hand: picked.is_some_and(|p| p.hand) });
+    let picked = picks.and_then(|p| p.assets.get(&c.file)).map(id_pick);
+    add(assets::id(c), Some(asset_place(c)), picked.as_ref().map(|(id, hand)| (id.as_str(), *hand)), false);
   }
-  for (c, id) in parts.iter().zip(part_ids(parts)) {
-    let picked = picks.and_then(|p| p.parts.get(&c.file)?.get(&c.at));
-    all.insert(id, Saved { text: picked.map(|p| p.id.clone()), hand: picked.is_some_and(|p| p.hand) });
+  for ((c, id), place) in parts.iter().zip(part_ids(parts)).zip(part_places(parts)) {
+    let picked = picks.and_then(|p| p.parts.get(&c.file)?.get(&c.at)).map(id_pick);
+    add(id, place, picked.as_ref().map(|(id, hand)| (id.as_str(), *hand)), false);
   }
   all
+}
+
+/// 이 글자가 후보에 있는지
+fn offers(cell: &Cell, text: &str) -> bool {
+  cell.values.iter().chain([&cell.original]).flatten().any(|v| v == text)
+}
+
+/// 후보와 상관없이 어느 곳인지 알아보는 값. 게임 원본이 바뀌면 다른 곳으로 보아 다시 묻는다
+fn place(kind: &str, parts: &[&str]) -> String {
+  let mut hash = Fnv::new();
+  parts.iter().for_each(|p| hash.add_part(p));
+  format!("{kind}-{:016x}", hash.0)
+}
+
+fn image_place(c: &ImageConflict) -> String {
+  place("image", &[&key(&c.file)])
+}
+
+fn asset_place(c: &AssetConflict) -> String {
+  place("asset", &[&c.file])
+}
+
+fn cell_places(c: &Cells) -> Vec<Option<String>> {
+  let file = key(&c.file);
+  let original = |cell: &Cell| if cell.original.is_some() { "1" } else { "0" };
+  only_once(c.cells.iter().map(|cell| place("word", &[&file, &cell.key, &cell.field, original(cell), cell.original.as_deref().unwrap_or("")])).collect())
+}
+
+fn part_places(parts: &[PartConflict]) -> Vec<Option<String>> {
+  let of = |c: &PartConflict| {
+    let (file, depth) = (key(&c.file), c.item.len().to_string());
+    let original = c.options.iter().filter(|o| matches!(o.kind, PartKind::Original)).filter_map(|o| o.value.as_deref());
+    let all: Vec<&str> = [file.as_str(), &depth].into_iter().chain(c.item.iter().map(String::as_str)).chain([c.field.as_deref().unwrap_or("")]).chain(original).collect();
+    place("part", &all)
+  };
+  only_once(parts.iter().map(of).collect())
+}
+
+/// 이름이 같은 곳이 여러 개면 어느 것인지 알 수 없어 None 으로 둔다. 후보가 달라지면 다시 묻는다
+fn only_once(places: Vec<String>) -> Vec<Option<String>> {
+  let mut times: HashMap<String, usize> = HashMap::new();
+  places.iter().for_each(|p| *times.entry(p.clone()).or_default() += 1);
+  places.into_iter().map(|p| (times[&p] == 1).then_some(p)).collect()
 }
 
 /// 다음에도 같은 충돌인지 알아보는 값. 몇 번째인지는 스킨이 바뀌면 달라지므로 내용으로 만든다.

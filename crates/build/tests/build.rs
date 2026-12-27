@@ -314,6 +314,35 @@ fn remembers_how_conflicts_were_solved() {
   assert_eq!(known(&b.review())[0], solved[0]);
 }
 
+/// A+B+C 에서 고른 뒤 B 를 새 버전으로 바꾼 경우
+#[test]
+fn asks_only_about_what_an_updated_skin_changed() {
+  let mut b = setup();
+  let text = |a: &str, b: &str, c: &str| format!(r#"[{{"id":1,"Key":"a","deDE":"{a}","enUS":"{b}","koKR":"{c}"}}]"#);
+  put_originals(&b, &[(UI, Some(text("0", "0", "0").as_bytes()))]);
+  b.add("A", &[(UI, &text("A", "A", "A"))]);
+  b.add("B", &[(UI, &text("B", "B", "0"))]);
+  b.add("C", &[("hd/c", "c")]);
+  let r = b.review();
+  built(b.make(Some(&pick(&r, &[(0, "A", true), (1, "A", true)]))).unwrap());
+
+  // deDE 는 그대로고, enUS 는 B 가 바꿨지만 고른 A 가 남아 있다. koKR 은 B 가 새로 바꿨다
+  let src = b.dir.path().join("B2");
+  put(&src, UI, &text("B", "B2", "B2"));
+  let i = b.lib.inspect(&src, &Vec::new).unwrap();
+  b.lib.import(i.id, &[Choice { index: 0, name: "B".into(), replace: true, places: vec![] }]).unwrap();
+  assert_eq!(known(&b.review()), [("deDE", saved(Some("A"), true)), ("enUS", saved(Some("A"), true)), ("koKR", None)]);
+
+  // 고른 것이 없어지면 새 충돌이다. 직접 쓴 글자는 없어지지 않는다
+  let r = b.review();
+  built(b.make(Some(&pick(&r, &[(0, "직접", true), (1, "B2", true), (2, "A", true)]))).unwrap());
+  b.builder = Builder::open(&b.dir.path().join("lib"));
+  put(&src, UI, &text("B3", "B3", "B3"));
+  let i = b.lib.inspect(&src, &Vec::new).unwrap();
+  b.lib.import(i.id, &[Choice { index: 0, name: "B".into(), replace: true, places: vec![] }]).unwrap();
+  assert_eq!(known(&b.review()), [("deDE", saved(Some("직접"), true)), ("enUS", None), ("koKR", saved(Some("A"), true))]);
+}
+
 #[test]
 fn tells_apart_identical_entries_in_one_file() {
   let mut b = setup();
@@ -434,7 +463,10 @@ fn remembers_images_until_they_change() {
   assert_eq!((old.id.as_ref(), old.hand), (Some(&r.images[0].options[1].id), true));
 
   b.add("셋째", &[(RUNE, "초록")]);
-  assert!(b.review().images[0].saved.is_none(), "후보가 늘면 새 충돌이다");
+  assert_eq!(b.review().images[0].saved.clone().unwrap().id, old.id, "고른 이미지가 있으면 후보가 늘어도 그대로다");
+  b.lib.set_enabled("새 이름", false).unwrap();
+  assert!(b.review().images[0].saved.is_none(), "고른 이미지가 없어지면 새 충돌이다");
+  b.lib.set_enabled("새 이름", true).unwrap();
   b.lib.set_enabled("셋째", false).unwrap();
   assert!(b.review().images[0].saved.is_some());
 }
