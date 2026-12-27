@@ -25,6 +25,10 @@ input[type='checkbox'] { accent-color: var(--accent); width: 16px; height: 16px;
 
 header { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
 header h1 { font-size: 17px; margin: 0 8px 0 0; white-space: nowrap; }
+header .version { display: flex; align-items: center; gap: 8px; margin-right: 8px; color: var(--muted); white-space: nowrap; }
+header .version .link { font-size: 17px; line-height: 1; }
+header .version .primary { padding: 2px 10px; }
+header .version progress { width: 110px; accent-color: var(--accent); }
 header .muted { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 목록을 밀지 않게 위에 띄운다. 위쪽 버튼과 아래쪽 만들기 칸은 가리지 않는다 */
