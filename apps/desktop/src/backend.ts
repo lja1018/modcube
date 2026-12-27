@@ -217,9 +217,10 @@ export interface PartConflict {
   field: string | null;
   /**
    * 게임 원본, 목록 순서대로 스킨들의 것, 모두 넣기의 순서. 내용이 같은 스킨은 하나로 묶는다.
+   * 지형 파일은 섞지 않아 `file` 만 있다. 고른 스킨의 파일을 통째로 쓴다.
    * `value` 는 JSON 글이고, `edits` 면 바꾼 값만 모은 것이다. `original` 의 `value` 가 null 이면 항목을 원본 그대로 둔다
    */
-  options: { id: string; kind: 'original' | 'value' | 'edits' | 'gone' | 'both'; skins: string[]; value: string | null }[];
+  options: { id: string; kind: 'original' | 'value' | 'edits' | 'gone' | 'both' | 'file'; skins: string[]; value: string | null }[];
   /** 고르지 않으면 들어가는 것. 가장 아래쪽 스킨의 것이다 */
   base: string;
   /** 전에 해결한 방법. 새 충돌이면 null 이고, 그냥 둔 곳은 `id` 가 null */

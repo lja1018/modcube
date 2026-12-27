@@ -40,7 +40,8 @@ impl Merger {
         if is_strings(&key(rel)) {
           modcube_merge::strings(original, files, picks).map(|Merged { bytes, conflicts }| (bytes, Outcome::Words(conflicts)))
         } else {
-          modcube_merge::parts(original, files, picks).map(|MergedParts { bytes, conflicts }| (bytes, Outcome::Parts(conflicts)))
+          let merge = if modcube_merge::is_preset(&key(rel)) { modcube_merge::preset } else { modcube_merge::parts };
+          merge(original, files, picks).map(|MergedParts { bytes, conflicts }| (bytes, Outcome::Parts(conflicts)))
         }
       });
       match merged {

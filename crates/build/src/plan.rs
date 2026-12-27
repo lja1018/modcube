@@ -138,7 +138,8 @@ impl Plan {
         continue;
       }
       if merge {
-        hash.add(b"merge");
+        // 지형을 섞어 만든 예전 모드는 다시 만들게 한다
+        hash.add(if modcube_merge::is_preset(&k) { b"merge-preset" } else { b"merge" });
         hash.add(original.unwrap_or("").as_bytes());
       }
       let from = if merge { From::Merge(parts) } else { From::Copy(parts.swap_remove(parts.len() - 1).1) };

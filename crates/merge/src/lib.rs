@@ -8,7 +8,7 @@ mod parts;
 mod strings;
 mod tree;
 
-pub use parts::{MergedParts, Part, PartKind, PartOption, is_parts, parts};
+pub use parts::{MergedParts, Part, PartKind, PartOption, is_parts, is_preset, parts, preset};
 pub use strings::{is_strings, settled, strings, without};
 
 use serde::Serialize;

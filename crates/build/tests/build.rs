@@ -531,6 +531,24 @@ fn asks_about_parts_and_remembers_them() {
   assert_eq!(b.read(CHEST), format!(r#"{root},{{"id":4,"name":"vfx","v":4}}]}}"#));
 }
 
+#[test]
+fn a_preset_is_picked_as_one_file() {
+  const PRESET: &str = "hd/env/preset/act3/a.json";
+  let mut b = setup();
+  let file = |pillar: &str, more: &str| format!(r#"{{"entities":[{pillar}{{"id":9,"name":"root"}}{more}]}}"#);
+  let (low, wall) = (r#"{"id":1,"name":"pillar","v":0},"#, r#",{"id":2,"name":"wall"}"#);
+  put_originals(&b, &[(PRESET, Some(file(r#"{"id":1,"name":"pillar","v":1},"#, wall).as_bytes()))]);
+  b.add("낮춤", &[(PRESET, &file(low, wall))]);
+  b.add("없앰", &[(PRESET, &file("", ""))]);
+  let r = b.review();
+  let p = &r.parts[0];
+  assert_eq!((r.parts.len(), p.options.len(), p.saved.clone()), (1, 2, None));
+  let picks = serde_json::from_value::<Picks>(serde_json::json!({ "fingerprint": r.fingerprint, "files": {}, "parts": { PRESET: { "0": { "id": p.options[0].id, "hand": true } } } })).unwrap();
+  b.make(Some(&picks)).unwrap();
+  assert_eq!((b.read(PRESET), b.state()), (file(low, wall), State::Current), "없앰 스킨이 없앤 벽도 남는다");
+  assert_eq!(b.review().parts[0].saved.clone().unwrap().id.as_deref(), Some(p.options[0].id.as_str()));
+}
+
 const MISC: &str = "global/excel/misc.txt";
 const SOUNDS: &str = "global/excel/sounds.txt";
 
