@@ -102,6 +102,10 @@ impl Plan {
     if sounding.len() > 1 || !custom.is_empty() {
       sounding.iter().flatten().map(String::as_str).chain([custom, original.unwrap_or("")]).for_each(|t| hash.add_part(t));
     }
+    // 문구나 룬 소리를 빼면 파일의 크기와 시각은 그대로일 수 있다
+    for s in sources.iter().filter(|s| s.inner().next().is_some()) {
+      s.inner().chain([original.unwrap_or("")]).for_each(|t| hash.add_part(t));
+    }
     for (k, places) in all {
       let shared = places.len() > 1;
       let merge = shared && (modcube_merge::is_strings(&k) || modcube_merge::is_parts(&k));
@@ -115,7 +119,7 @@ impl Plan {
       let used = if merge || image.is_some() || assets::relevant(&k) { &places[..] } else { &places[places.len() - 1..] };
       let (mut size, mut parts) = (0, Vec::with_capacity(used.len()));
       for (n, rel) in used {
-        let from = sources[*n].dir.join(rel);
+        let from = sources[*n].path(rel);
         let meta = fs::metadata(&from).at("스킨 파일 읽기", &from)?;
         let time = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
         hash.add(&meta.len().to_le_bytes());

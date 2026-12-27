@@ -7,7 +7,7 @@ import { runeName } from './runes.ts';
 
 const NONE: ImageChoices = new Map();
 /** 직접 지정한 것도 스킨 하나처럼 이름을 붙여 고른다 */
-const CUSTOM = '직접 지정한 것';
+const CUSTOM = '직접 지정';
 
 /** 충돌한 룬 소리와 글꼴을 들어 보거나 보고, 어느 것을 쓸지 고른다 */
 export function AssetConflicts({ assets: raw, order, history, setHistory, active, busy, backend }: {
@@ -52,7 +52,7 @@ export function AssetConflicts({ assets: raw, order, history, setHistory, active
   const all = (some: Asset[], skin: string) => {
     const { choices: next, matched, kept } = chooseImages(some, choices, skin);
     if ([...next].some(([f, c]) => choices.get(f)?.id !== c.id)) setHistory([...history, next]);
-    setNote(`${matched}개를 '${skin}'${skin === CUSTOM ? '으로' : ' 스킨 것으로'} 바꿨습니다.${kept > 0 ? ` 하나씩 고른 ${kept}개는 그대로입니다.` : ''}`);
+    setNote(`${matched}개를 '${skin}'${skin === CUSTOM ? '으로' : ' 스킨으로'} 변경했습니다.${kept > 0 ? ` 직접 선택한 ${kept}개는 유지했습니다.` : ''}`);
     list.current?.focus();
   };
   const undo = () => {
@@ -61,7 +61,7 @@ export function AssetConflicts({ assets: raw, order, history, setHistory, active
   };
   const reset = () => {
     setHistory([...history, NONE]);
-    setNote('모두 처음으로 돌렸습니다.');
+    setNote('초기화했습니다.');
     list.current?.focus();
   };
   const step = (by: 1 | -1) => {
@@ -72,20 +72,20 @@ export function AssetConflicts({ assets: raw, order, history, setHistory, active
 
   return (
     <div className="tab" hidden={!active}>
-      {mixed && <p><b>새 충돌 {fresh}개를 골라 주세요.</b> 나머지 {assets.length - fresh}개는 전에 고른 대로 두었습니다.</p>}
+      {mixed && <p><b>새 충돌 {fresh}개를 선택해 주세요.</b> 나머지 {assets.length - fresh}개는 이전 선택을 유지합니다.</p>}
       <p className="muted">
-        어느 것을 쓸지 고르세요. 고르지 않으면 직접 지정한 것을 쓰고, 그것도 없으면 아래쪽 스킨 것을 씁니다.
+        선택하지 않으면 직접 지정한 파일, 없으면 아래쪽 스킨으로 적용합니다.
       </p>
       <div className="filters">
         <button type="button" disabled={busy || history.length === 1} onClick={undo}>되돌리기</button>
-        <button type="button" disabled={busy || choices.size === 0} onClick={reset}>모두 처음으로</button>
+        <button type="button" disabled={busy || choices.size === 0} onClick={reset}>초기화</button>
         <span role="status">{note}</span>
       </div>
       <div ref={list} className="scroller conflicts images assets" tabIndex={0} role="group" aria-label="충돌한 룬 소리와 글꼴 목록">
         {groups.map(({ name, rows }) => (
           <section key={name}>
             <h3>
-              {name} <span className="muted">{rows.length}개 한꺼번에 고르기</span>
+              {name} <span className="muted">{rows.length}개 일괄 선택</span>
               {imageSkins(rows, order).map((s) => <button key={s} type="button" title={s} disabled={busy} onClick={() => all(rows, s)}>{s}</button>)}
             </h3>
             {rows.map((a) => (
@@ -101,8 +101,8 @@ export function AssetConflicts({ assets: raw, order, history, setHistory, active
                           <small>{who}</small>
                         </button>
                         {a.rune !== null && (
-                          <button type="button" tabIndex={-1} aria-label={`${who} ${playing === key ? '멈추기' : '듣기'}`} onClick={(e) => { e.stopPropagation(); setFocused(a); setNote(''); void play(key, () => backend.assetSound(a.file, o.id)); }}>
-                            {playing === key ? '멈추기' : '듣기'}
+                          <button type="button" tabIndex={-1} aria-label={`${who} ${playing === key ? '정지' : '듣기'}`} onClick={(e) => { e.stopPropagation(); setFocused(a); setNote(''); void play(key, () => backend.assetSound(a.file, o.id)); }}>
+                            {playing === key ? '정지' : '듣기'}
                           </button>
                         )}
                       </div>

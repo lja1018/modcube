@@ -1,6 +1,6 @@
 //! 모드큐브 데스크톱 셸. 파일을 다루는 일은 `modcube-skins`, `modcube-build`, `modcube-game` 이 하고, 여기서는 화면과 이어 주기만 한다.
 
-use modcube_build::{Builder, Cells, Made, Picks, Status};
+use modcube_build::{Builder, Cells, Contents, Made, Picks, Status};
 use modcube_game::{Game, Originals, Report};
 use modcube_skins::{Choice, Inspection, Library, Skin};
 use std::{
@@ -99,6 +99,27 @@ fn with_both<T>(lib: &Shared, making: &Making, f: impl FnOnce(&Library, &mut Bui
 #[tauri::command(async)]
 fn mod_status(lib: Shared, making: Making) -> Reply<Status> {
   with_both(&lib, &making, |l, b| b.status(l))
+}
+
+#[tauri::command(async)]
+fn skin_contents(lib: Shared, making: Making, name: &str) -> Reply<Contents> {
+  with_both(&lib, &making, |l, b| b.contents(l, name))
+}
+
+#[tauri::command(async)]
+fn exclude_parts(lib: Shared, name: &str, parts: Vec<String>, out: bool) -> Reply<()> {
+  with(&lib, |l| l.exclude(name, parts, out))
+}
+
+/// 읽지 못하는 이미지면 빈 내용
+#[tauri::command(async)]
+fn part_image(lib: Shared, making: Making, name: &str, part: &str) -> Reply<Response> {
+  with_both(&lib, &making, |l, b| b.part_image(l, name, part)).map(Response::new)
+}
+
+#[tauri::command(async)]
+fn part_sound(lib: Shared, making: Making, name: &str, part: &str) -> Reply<Response> {
+  with_both(&lib, &making, |l, b| b.part_sound(l, name, part)).map(Response::new)
 }
 
 #[tauri::command(async)]
@@ -245,6 +266,10 @@ pub fn run() {
       inspect_import,
       commit_import,
       cancel_import,
+      skin_contents,
+      exclude_parts,
+      part_image,
+      part_sound,
       mod_status,
       choose_game,
       name_mod,

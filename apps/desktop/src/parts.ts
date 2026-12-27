@@ -82,14 +82,14 @@ function short(v: Json): string {
   if (values.length <= 6 && values.every((x) => typeof x !== 'object')) {
     return Array.isArray(v) ? values.map(short).join(', ') : Object.entries(v).map(([k, x]) => `${NAMES[k] ?? k} ${short(x)}`).join(', ');
   }
-  return fileIn(v) ?? (Array.isArray(v) ? `${values.length}개짜리 목록` : `값 ${values.length}개`);
+  return fileIn(v) ?? (Array.isArray(v) ? `${values.length}개 목록` : `값 ${values.length}개`);
 }
 
 /** 고르는 칸에 보일 짧은 글 */
 export function brief({ kind, value }: Pick<PartConflict['options'][number], 'kind' | 'value'>): string {
-  if (kind === 'gone') return '없앰';
-  if (kind === 'both') return '스킨들이 넣은 것을 모두 넣음';
-  if (value === null) return '그대로 둠';
+  if (kind === 'gone') return '삭제';
+  if (kind === 'both') return '모두 적용';
+  if (value === null) return '원본 유지';
   const v = JSON.parse(value) as Json;
   return kind === 'edits' && isObject(v) ? Object.entries(v).map(([k, x]) => `${fieldName(k)}: ${short(x)}`).join(' · ') : short(v);
 }

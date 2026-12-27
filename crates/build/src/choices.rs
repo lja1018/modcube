@@ -57,8 +57,8 @@ fn read<T: Default + for<'a> Deserialize<'a>>(file: &Path) -> T {
 
 fn write(file: &Path, all: &impl Serialize) -> Result<()> {
   let tmp = file.with_extension("json.tmp");
-  fs::write(&tmp, serde_json::to_vec_pretty(all).map_err(|e| Error(e.to_string()))?).at("충돌에서 고른 것 저장", &tmp)?;
-  fs::rename(&tmp, file).at("충돌에서 고른 것 저장", file)
+  fs::write(&tmp, serde_json::to_vec_pretty(all).map_err(|e| Error(e.to_string()))?).at("충돌에서 고른 내용 저장", &tmp)?;
+  fs::rename(&tmp, file).at("충돌에서 고른 내용 저장", file)
 }
 
 impl Choices {

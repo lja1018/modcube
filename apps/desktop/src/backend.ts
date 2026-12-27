@@ -12,6 +12,13 @@ export interface Backend {
   setPicture(name: string, path: string): Promise<void>;
   remove(name: string): Promise<void>;
   openFolder(name: string): Promise<void>;
+  /** 스킨이 바꾸는 것 */
+  contents(name: string): Promise<Contents>;
+  /** `Part.id` 들을 빼거나(`out`) 다시 넣는다. 스킨 파일은 그대로 둔다 */
+  exclude(name: string, parts: string[], out: boolean): Promise<void>;
+  /** 읽지 못하는 그림이면 null */
+  partImage(name: string, part: string): Promise<Picture | null>;
+  partSound(name: string, part: string): Promise<Blob>;
   inspect(path: string): Promise<Inspection>;
   commit(id: number, choices: Choice[]): Promise<string[]>;
   cancel(id: number): Promise<void>;
@@ -55,6 +62,32 @@ export interface Skin {
   hasImage: boolean;
   files: number;
   overlaps: { name: string; files: number }[];
+  /** 일부를 빼고 쓰는지 */
+  trimmed: boolean;
+}
+
+export interface Contents {
+  groups: Group[];
+  /** 비교용 게임 원본이 없어 문구를 하나씩 나누지 못했다. 이때 문구는 파일째로 들어 있다 */
+  needsOriginal: boolean;
+}
+
+/** 스킨이 바꾸는 것 한 종류. 룬 소리, 문구, 1막 나무처럼 */
+export interface Group {
+  name: string;
+  parts: Part[];
+}
+
+/** 하나씩 뺄 수 있는 것 */
+export interface Part {
+  id: string;
+  name: string;
+  kind: 'image' | 'sound' | 'word' | 'file';
+  /** 문구일 때만. `original` 이 null 이면 스킨이 새로 넣은 문구다 */
+  word: { original: string | null; text: string } | null;
+  /** 게임에 원래 없던 것. 빼면 이 스킨의 다른 부분이 찾지 못할 수 있다 */
+  added: boolean;
+  out: boolean;
 }
 
 export interface Candidate {

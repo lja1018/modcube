@@ -88,7 +88,7 @@ pub(crate) fn targets(files: &[Loose], places: &[Option<String>]) -> Result<Vec<
     let Some(place) = place else { continue };
     let to = format!("{}/{}", folder(place)?, split(&f.name).1);
     if !used.insert(name::key(&to)) {
-      return err(format!("같은 자리에 들어갈 파일이 둘 이상입니다. 하나만 골라 주세요: {to}"));
+      return err(format!("같은 자리에 들어갈 파일이 둘 이상입니다. 하나만 선택해 주세요: {to}"));
     }
     out.push((i, to));
   }

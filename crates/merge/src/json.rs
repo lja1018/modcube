@@ -3,6 +3,8 @@
 use std::{borrow::Cow, ops::Range};
 
 pub(crate) struct Entry<'a> {
+  /// 원문에서 여는 괄호
+  pub start: usize,
   /// 원문에서 닫는 괄호 바로 뒤
   pub end: usize,
   pub id: u64,
@@ -100,12 +102,13 @@ impl<'a> Reader<'a> {
   }
 
   fn entry(&mut self) -> Option<Entry<'a>> {
+    let start = self.at;
     self.eat(b'{')?;
     let (mut id, mut key, mut fields, mut last, mut split) = (None, None, Vec::with_capacity(13), 0, true);
     loop {
       split |= self.commas()?;
       if self.eat(b'}').is_some() {
-        return Some(Entry { end: self.at, id: id?, key: key?, fields, last });
+        return Some(Entry { start, end: self.at, id: id?, key: key?, fields, last });
       }
       if !split {
         return None;

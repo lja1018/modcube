@@ -7,8 +7,8 @@ import { isPlaced, Places } from './Places.tsx';
 
 const PROBLEM: Record<Problem, string> = {
   empty: '이름을 입력해 주세요',
-  twice: '이름이 겹칩니다. 다르게 적어 주세요',
-  exists: '이미 있는 이름입니다. 이름을 바꾸거나 아래를 체크해 주세요',
+  twice: '중복된 이름입니다',
+  exists: '이미 있는 이름입니다',
 };
 
 export function ImportDialog({ inspection, existing, onImport, onCancel }: {
@@ -55,7 +55,7 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
       >
         <p className="muted">
           {source}
-          {many && ' 에 스킨이 여러 개 있습니다. 추가할 것을 골라 주세요.'}
+          {many && ' 에서 추가할 스킨을 선택해 주세요.'}
         </p>
         {many && (
           <div className="bar">
@@ -71,10 +71,10 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
               <>
                 <span className="warn">이미 있는 이름 {same}개</span>
                 <button type="button" onClick={() => setRows(rows.map((r) => (have.has(nameKey(r.name)) ? { ...r, replace: true } : r)))}>
-                  새것으로 바꾸기
+                  모두 교체
                 </button>
                 <button type="button" onClick={() => setRows(rows.map((r) => (have.has(nameKey(r.name)) ? { ...r, picked: false } : r)))}>
-                  빼고 추가하기
+                  제외
                 </button>
               </>
             )}
@@ -87,7 +87,7 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
             return (
               <li key={i} className={r.picked ? undefined : 'off'}>
                 {many && (
-                  <input type="checkbox" aria-label={`${c.name} 고르기`} checked={r.picked} onChange={(e) => edit(i, { picked: e.target.checked })} />
+                  <input type="checkbox" aria-label={`${c.name} 선택`} checked={r.picked} onChange={(e) => edit(i, { picked: e.target.checked })} />
                 )}
                 <div>
                   <input
@@ -104,8 +104,8 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
                   {problem && <small className="err">{PROBLEM[problem]}</small>}
                   {r.picked && have.has(nameKey(r.name)) && (
                     <label className="replace">
-                      <input type="checkbox" checked={r.replace} onChange={(e) => edit(i, { replace: e.target.checked })} /> 기존 스킨을
-                      휴지통에 버리고 바꾸기
+                      <input type="checkbox" checked={r.replace} onChange={(e) => edit(i, { replace: e.target.checked })} /> 기존 스킨 교체
+                      (휴지통으로 이동)
                     </label>
                   )}
                 </div>
@@ -118,10 +118,10 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
             c.loose.length > 0 &&
             rows[i]!.picked && <Places key={i} loose={c.loose} placing={rows[i]!.placing} resolved={placed[i]!} onChange={(placing) => edit(i, { placing })} />,
         )}
-        {stray > 0 && <p className="warn">스킨 폴더 밖에 있는 파일 {stray}개는 뺍니다.</p>}
+        {stray > 0 && <p className="warn">스킨 폴더 밖의 파일 {stray}개 제외</p>}
         {skipped.length > 0 && (
           <details className="skipped">
-            <summary className="warn">꺼내지 못한 파일 {lost}개는 뺍니다. 목록 보기</summary>
+            <summary className="warn">읽지 못한 파일 {lost}개 제외</summary>
             <ul>
               {skipped.map((s) => (
                 <li key={s.name}>
@@ -133,7 +133,7 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
         )}
         {error && <p className="err" role="alert">{error}</p>}
         <div className="actions">
-          <span className="muted">목록 맨 아래에 켜진 채로 추가됩니다</span>
+          <span className="muted">목록 맨 아래에 추가됩니다</span>
           <button type="button" disabled={busy} onClick={onCancel}>
             취소
           </button>

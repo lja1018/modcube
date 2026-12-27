@@ -7,10 +7,10 @@ import { Dialog } from './Dialog.tsx';
 import { OriginalsLine, type OriginalsState } from './Originals.tsx';
 
 const STATE: Record<ModStatus['state'], string> = {
-  none: '만든 모드가 없습니다',
-  current: '모드가 최신 상태입니다',
-  stale: '바뀐 것이 있습니다. 모드를 다시 만들어 주세요',
-  foreign: '같은 이름의 다른 모드가 있습니다',
+  none: '모드 없음',
+  current: '최신 상태',
+  stale: '변경 사항 있음. 모드를 다시 만들어 주세요',
+  foreign: '같은 이름의 다른 모드가 있음',
 };
 
 export function BuildPanel({ backend, status, on, run, say, originals }: {
@@ -80,7 +80,7 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
       setReview(null);
       const result = made.built;
       const seconds = (result.millis / 1000).toFixed(1);
-      say(`스킨 ${result.skins}개로 모드를 만들었습니다 (${seconds}초).${overlapText(result)}`);
+      say(`스킨 ${result.skins}개로 모드 생성 완료 (${seconds}초)${overlapText(result)}`);
       if (result.newName || result.keptAs || result.unmerged.length > 0) setBuilt(result);
     });
     // 고르던 창이 있으면 그 안에 알려서 고른 것을 잃지 않게 한다. 직접 취소한 것은 오류가 아니다
@@ -103,13 +103,13 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
         {game ? (
           <span className="path" title={game.path}>
             {game.path}
-            {game.version && <span className="muted"> · 게임 버전 {game.version}</span>}
+            {game.version && <span className="muted"> · {game.version}</span>}
           </span>
         ) : (
-          <span className="warn">디아블로 2 레저렉션이 설치된 폴더를 골라 주세요</span>
+          <span className="warn">디아블로 2 레저렉션 폴더를 선택해 주세요</span>
         )}
-        <button type="button" className="push" disabled={busy} onClick={() => void chooseGame()}>
-          {game ? '다른 폴더 고르기' : '폴더 고르기'}
+        <button type="button" className="push" aria-label="게임 폴더 선택" disabled={busy} onClick={() => void chooseGame()}>
+          {game ? '변경' : '선택'}
         </button>
       </div>
       {game && <OriginalsLine state={originals} />}
@@ -147,8 +147,8 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
           <>
             <span className={state === 'stale' || state === 'foreign' ? 'warn' : 'muted'}>{game && STATE[state]}</span>
             {status.canRestore && (
-              <button type="button" className="push" onClick={() => void attempt(() => backend.restoreMod().then(() => say('이전 모드로 되돌렸습니다')))}>
-                이전 모드로 되돌리기
+              <button type="button" className="push" onClick={() => void attempt(() => backend.restoreMod().then(() => say('이전 모드로 복원했습니다')))}>
+                이전 모드 복원
               </button>
             )}
             <button
@@ -164,15 +164,15 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
       </div>
 
       {asking && (
-        <Dialog title="만들기 전에 확인해 주세요" onClose={() => setAsking(false)}>
+        <Dialog title="확인" onClose={() => setAsking(false)}>
           {state === 'foreign' && (
             <p>
-              <b>{status.name}</b> 이라는 다른 모드가 있습니다. 계속하면 그 모드는 다른 이름으로 옮겨 둡니다. 지우지는 않습니다.
+              <b>{status.name}</b> 모드가 이미 있습니다. 기존 모드는 다른 이름으로 보관합니다.
             </p>
           )}
           {risky.length > 0 && (
             <p>
-              <b>{risky.join(', ')}</b> 스킨은 게임 수치가 든 파일을 바꿉니다. 쓰던 캐릭터에 영향이 있을 수 있으니 세이브 폴더를 먼저 복사해 두세요.
+              <b>{risky.join(', ')}</b> 스킨은 게임 수치를 바꿉니다. 캐릭터에 영향이 있을 수 있으니 세이브 폴더를 백업해 주세요.
             </p>
           )}
           <div className="actions">
@@ -180,7 +180,7 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
               취소
             </button>
             <button type="button" className="primary" onClick={() => void build(null)}>
-              계속 만들기
+              계속
             </button>
           </div>
         </Dialog>
@@ -204,13 +204,13 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
         <Dialog title="모드를 만들었습니다" onClose={() => setBuilt(null)}>
           {built.keptAs && (
             <p>
-              원래 있던 모드는 게임 폴더의 <b>mods\{built.keptAs}</b> 로 옮겨 두었습니다.
+              기존 모드는 <b>mods\{built.keptAs}</b> 폴더에 보관했습니다.
             </p>
           )}
           {built.unmerged.length > 0 && (
             <>
               <p>
-                파일 {built.unmerged.reduce((n, u) => n + u.files.length, 0)}개는 합치지 못해 아래쪽 스킨 것만 넣었습니다. 위쪽 스킨이 바꾼 것은 게임에 나오지 않습니다.
+                파일 {built.unmerged.reduce((n, u) => n + u.files.length, 0)}개는 합치지 못해 아래쪽 스킨만 적용했습니다.
               </p>
               <ul>
                 {built.unmerged.map(({ reason, files }) => (
@@ -225,7 +225,7 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
           )}
           {built.newName && (
             <>
-              <p>배틀넷 앱에 실행 옵션을 넣어야 모드가 켜집니다.</p>
+              <p>배틀넷에 실행 옵션을 넣어야 적용됩니다.</p>
               <ol>
                 <li>
                   <code>{option}</code>{' '}
@@ -233,11 +233,11 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
                     복사
                   </button>
                 </li>
-                <li>배틀넷 앱에서 디아블로 II: 레저렉션을 고릅니다</li>
-                <li>플레이 버튼 옆의 톱니바퀴를 누르고 게임 설정을 엽니다</li>
-                <li>추가 명령줄 인수를 체크하고 복사한 것을 붙여 넣습니다</li>
+                <li>배틀넷에서 디아블로 II: 레저렉션 선택</li>
+                <li>플레이 버튼 옆 톱니바퀴 → 게임 설정</li>
+                <li>추가 명령줄 인수 체크 → 붙여넣기</li>
               </ol>
-              <p className="muted">한 번만 넣으면 됩니다. 모드 이름을 바꾸면 다시 넣어 주세요.</p>
+              <p className="muted">모드 이름을 바꾸면 다시 넣어 주세요.</p>
             </>
           )}
           <div className="actions">

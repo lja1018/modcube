@@ -37,9 +37,9 @@ test('값을 짧게 보여 준다', () => {
   const value = (v: unknown) => brief({ kind: 'value', value: JSON.stringify(v) });
   expect(value({ x: 1, y: 0.70710677, width: 3 })).toBe('x 1, y 0.707, 너비 3');
   expect(value({ name: 'vfx', components: [{ filename: 'data/hd/vfx/glow.particles' }] })).toBe('glow');
-  expect(value([1, 2, 3, 4, 5, 6, 7])).toBe('7개짜리 목록');
+  expect(value([1, 2, 3, 4, 5, 6, 7])).toBe('7개 목록');
   expect(brief({ kind: 'edits', value: '{"scale":{"y":0.4}}' })).toBe('크기: y 0.4');
-  expect([brief({ kind: 'gone', value: null }), brief({ kind: 'original', value: null })]).toEqual(['없앰', '그대로 둠']);
+  expect([brief({ kind: 'gone', value: null }), brief({ kind: 'original', value: null })]).toEqual(['삭제', '원본 유지']);
 });
 
 test('색만 색칸으로 보여 준다', () => {

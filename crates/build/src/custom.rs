@@ -120,7 +120,7 @@ impl Store {
 
   pub fn set_font_targets(&mut self, targets: Vec<String>) -> Result<()> {
     if targets.is_empty() || targets.iter().any(|t| !FONTS.contains(&t.as_str())) {
-      return err("바꿀 게임 글꼴을 하나 이상 골라 주세요");
+      return err("바꿀 게임 글꼴을 하나 이상 선택해 주세요");
     }
     self.update(|c| {
       if let Some(f) = &mut c.font {

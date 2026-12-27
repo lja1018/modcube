@@ -15,7 +15,7 @@ mod text;
 
 pub use error::{Error, IoContext, Result, err};
 pub use import::Candidate;
-pub use library::{Choice, Inspection, Library, Overlap, Skin, Source};
+pub use library::{Choice, Inspection, Library, Overlap, Skin, Source, part_of};
 pub use mpq::Skipped;
 pub use name::key;
 pub use place::Loose;

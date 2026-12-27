@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { Cells } from './backend.ts';
-import { chooseAll, colored, filterRows, optionsOf, pairsOf, resultOf, rowsOf, sameSlots, skinsOf, type Choices, type Filter, type Row } from './conflicts.ts';
+import { chooseAll, filterRows, optionsOf, pairsOf, resultOf, rowsOf, sameSlots, skinsOf, type Choices, type Filter, type Row } from './conflicts.ts';
+import { GameText } from './preview.tsx';
 
 /** 한 줄의 높이. `styles.css` 의 `.conflicts td` 와 같아야 한다 */
 const HEIGHT = 56;
@@ -16,11 +17,6 @@ const LANGS: Record<string, string> = {
 const langName = (lang: string) => LANGS[lang] ?? lang;
 const fileName = (file: string) => file.replace(/^local\/lng\//i, '').replace(/^strings\//i, '');
 const distinct = (all: string[]) => [...new Set(all)];
-
-function GameText({ text }: { text: string }) {
-  if (!text) return <span className="muted">(빈 글자)</span>;
-  return colored(text).map((p, n) => <span key={n} style={{ color: p.color }}>{p.text}</span>);
-}
 
 /** 스킨끼리 충돌한 문구를 보고, 어느 스킨 것을 쓸지 고른다 */
 export function WordConflicts({ conflicts, order, history, setHistory, active, busy, loadSettled }: {
@@ -171,14 +167,14 @@ export function WordConflicts({ conflicts, order, history, setHistory, active, b
     typing.current = false;
     const { choices: next, matched, kept } = chooseAll(shownConflicts, choices, skin);
     if ([...next].some(([r, c]) => choices.get(r)?.text !== c.text)) setHistory([...history, next]);
-    setNote(`${matched}곳을 '${skin}' 스킨 것으로 바꿨습니다.${kept > 0 ? ` 하나씩 고른 ${kept}곳은 그대로입니다.` : ''}`);
+    setNote(`${matched}개를 '${skin}' 스킨으로 변경했습니다.${kept > 0 ? ` 직접 선택한 ${kept}개는 유지했습니다.` : ''}`);
     list.current?.focus();
   };
 
   const reset = () => {
     typing.current = false;
     setHistory([...history, NONE]);
-    setNote('모두 처음으로 돌렸습니다.');
+    setNote('초기화했습니다.');
     list.current?.focus();
   };
 
@@ -196,27 +192,27 @@ export function WordConflicts({ conflicts, order, history, setHistory, active, b
 
   return (
     <div className="tab" hidden={!active}>
-      {mixed && <p><b>새 충돌 {fresh}곳을 골라 주세요.</b> 나머지 {conflicts.length - fresh}곳은 전에 고른 대로 두었습니다.</p>}
+      {mixed && <p><b>새 충돌 {fresh}개를 선택해 주세요.</b> 나머지 {conflicts.length - fresh}개는 이전 선택을 유지합니다.</p>}
       <p className="muted">
-        어느 문구를 쓸지 고르세요. 고르지 않으면 아래쪽 스킨 것을 씁니다.
+        선택하지 않으면 아래쪽 스킨으로 적용합니다.
       </p>
       <div className="filters">
         <input ref={find} type="search" className="name" aria-label="찾기" placeholder="찾기" value={filter.query} onChange={(e) => setFilter({ ...filter, query: e.target.value })} />
         <select aria-label="파일" value={filter.file} onChange={(e) => setFilter({ ...filter, file: e.target.value })}>
-          <option value="">파일 전체</option>
+          <option value="">모든 파일</option>
           {distinct(rows.map((r) => r.file)).map((f) => <option key={f} value={f}>{fileName(f)}</option>)}
         </select>
         <select aria-label="언어" value={filter.lang} onChange={(e) => setFilter({ ...filter, lang: e.target.value })}>
-          <option value="">언어 전체</option>
+          <option value="">모든 언어</option>
           {distinct(rows.map((r) => r.lang)).map((l) => <option key={l} value={l}>{langName(l)}</option>)}
         </select>
         {pairs.length > 1 && (
           <select
-            aria-label="충돌한 스킨"
+            aria-label="스킨"
             value={filter.pair ? pairs.findIndex((p) => p[0] === filter.pair![0] && p[1] === filter.pair![1]) : ''}
             onChange={(e) => setFilter({ ...filter, pair: e.target.value === '' ? null : pairs[Number(e.target.value)]! })}
           >
-            <option value="">스킨 전체</option>
+            <option value="">모든 스킨</option>
             {pairs.map(([a, b], n) => <option key={n} value={n}>{a}, {b}</option>)}
           </select>
         )}
@@ -229,21 +225,21 @@ export function WordConflicts({ conflicts, order, history, setHistory, active, b
                 setFilter({ ...filter, fresh: e.target.checked });
                 if (e.target.checked) setShowing(false);
               }}
-            /> 새 충돌만 보기
+            /> 새 충돌만
           </label>
         )}
         <label>
-          <input type="checkbox" checked={showing} onChange={(e) => void show(e.target.checked)} /> 충돌 없는 것도 보기
+          <input type="checkbox" checked={showing} onChange={(e) => void show(e.target.checked)} /> 충돌 없는 문구 포함
         </label>
         {showing && !settled && <span className="muted">불러오는 중…</span>}
       </div>
       <div className="filters">
-        <select aria-label="한꺼번에 고르기" value="" disabled={busy || shownConflicts.length === 0} onChange={(e) => all(e.target.value)}>
-          <option value="" disabled>한꺼번에 고르기 ({shownConflicts.length}곳)</option>
+        <select aria-label="일괄 선택" value="" disabled={busy || shownConflicts.length === 0} onChange={(e) => all(e.target.value)}>
+          <option value="" disabled>일괄 선택 ({shownConflicts.length})</option>
           {skinsOf(shownConflicts, order).map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
         <button type="button" disabled={busy || history.length === 1} onClick={undo}>되돌리기</button>
-        <button type="button" disabled={busy || choices.size === 0} onClick={reset}>모두 처음으로</button>
+        <button type="button" disabled={busy || choices.size === 0} onClick={reset}>초기화</button>
         <span role="status">{note}</span>
       </div>
 
@@ -294,10 +290,10 @@ function Rows({ list, rows, tops, perLine, choices, focused, mark, busy, onFocus
       <table style={{ minWidth: 760 }}>
         <thead>
           <tr>
-            <th className="c-key">충돌한 곳</th>
-            <th className="c-skins">충돌한 스킨</th>
-            <th>고르기</th>
-            <th className="c-result">게임에 나올 문구</th>
+            <th className="c-key">충돌</th>
+            <th className="c-skins">스킨</th>
+            <th>선택</th>
+            <th className="c-result">인게임</th>
           </tr>
         </thead>
         <tbody>
@@ -328,7 +324,7 @@ function Rows({ list, rows, tops, perLine, choices, focused, mark, busy, onFocus
                 <td>
                   <div className="options" style={{ gridTemplateColumns: `repeat(${perLine}, minmax(0, 220px))` }}>
                     {options.map((o) => cell(o.text, [...(o.original ? ['게임 원본'] : []), ...o.skins].join(', ')))}
-                    {typed !== null && cell(typed, '직접 쓴 것')}
+                    {typed !== null && cell(typed, '직접 입력')}
                   </div>
                 </td>
                 <td title={result}><GameText text={result} /></td>
@@ -338,7 +334,7 @@ function Rows({ list, rows, tops, perLine, choices, focused, mark, busy, onFocus
           {after > 0 && <tr className="gap" style={{ height: after }} />}
         </tbody>
       </table>
-      {rows.length === 0 && <p className="muted none">찾는 문구가 없습니다.</p>}
+      {rows.length === 0 && <p className="muted none">검색 결과 없음</p>}
     </div>
   );
 }
@@ -360,13 +356,13 @@ function Detail({ row, choices, busy, onType, onLeave }: {
           <b>{row.key}</b> <span className="muted">{langName(row.lang)} · {fileName(row.file)}</span>
         </label>
         <textarea id="typed" value={result} readOnly={!row.conflict} disabled={busy} spellCheck={false} onChange={(e) => onType(row, e.target.value)} onBlur={onLeave} />
-        {!row.conflict && <span className="muted">충돌이 없어 고칠 수 없습니다.</span>}
+        {!row.conflict && <span className="muted">충돌 없음 (수정 불가)</span>}
         {row.conflict && !sameSlots(row.original ?? row.base, result) && (
-          <span className="warn">%d, %0 같은 기호가 원본과 다릅니다. 게임에서 숫자나 이름이 잘못 나올 수 있습니다.</span>
+          <span className="warn">%d, %0 같은 기호가 원본과 다릅니다.</span>
         )}
       </div>
       <div>
-        <span className="muted">미리보기 (게임과 색이 조금 다를 수 있음)</span>
+        <span className="muted">미리보기</span>
         <div className="preview"><GameText text={result} /></div>
       </div>
     </div>

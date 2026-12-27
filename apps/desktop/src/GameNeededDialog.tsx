@@ -43,19 +43,19 @@ export function GameNeededDialog({ file, prepare, chooseGame, onReady, onCancel 
   };
 
   return (
-    <Dialog title="게임 파일 목록이 필요합니다" onClose={onCancel}>
+    <Dialog title="게임 폴더 필요" onClose={onCancel}>
       <p>
-        <b>{file}</b> 에는 폴더 없이 파일만 있습니다. 넣을 자리를 찾으려면 게임 파일 목록이 필요합니다.
+        <b>{file}</b> 에 폴더 정보가 없어 게임 파일과 비교해야 합니다.
       </p>
       {busy ? (
-        <p className="muted" role="status">게임 파일 목록을 읽는 중입니다. 끝나면 자동으로 넘어갑니다…</p>
+        <p className="muted" role="status">게임 파일 읽는 중…</p>
       ) : (
-        <p>디아블로 2 레저렉션이 설치된 폴더를 골라 주세요.</p>
+        <p>디아블로 2 레저렉션 폴더를 선택해 주세요.</p>
       )}
       {error && <p className="err" role="alert">{error}</p>}
       <div className="actions">
         <button type="button" onClick={onCancel}>
-          추가 안 하기
+          취소
         </button>
         {!busy && error && (
           <button type="button" onClick={() => void go()}>
@@ -64,7 +64,7 @@ export function GameNeededDialog({ file, prepare, chooseGame, onReady, onCancel 
         )}
         {!busy && (
           <button type="button" className="primary" autoFocus onClick={() => void choose()}>
-            게임 폴더 고르기
+            폴더 선택
           </button>
         )}
       </div>

@@ -44,16 +44,16 @@ export function OriginalsLine({ state }: { state: OriginalsState }) {
   const now = info?.kept.find((k) => k.version === info.current);
   return (
     <div className="line">
-      <span className="label" />
+      <span className="label">게임 원본</span>
       {!info ? (
-        <span className="muted" role="status">비교용 게임 원본 준비 중…</span>
+        <span className="muted" role="status">읽는 중…</span>
       ) : (
         <button type="button" className={now ? 'link quiet' : 'link warn'} onClick={() => setOpen(true)}>
           {now
-            ? `비교용 게임 원본: ${now.version} 준비 완료 (${size(now.bytes)})`
+            ? `${now.version} · ${size(now.bytes)}`
             : info.error
-              ? '비교용 게임 원본을 준비하지 못했습니다. 이유 보기'
-              : '비교용 게임 원본이 없습니다'}
+              ? '읽지 못함 (이유 보기)'
+              : '없음'}
         </button>
       )}
       {open && <OriginalsDialog state={state} onClose={() => setOpen(false)} />}
@@ -73,18 +73,18 @@ function OriginalsDialog({ state: { info, prepare, remove }, onClose }: { state:
   };
 
   return (
-    <Dialog title="비교용 게임 원본" onClose={onClose}>
-      <p>스킨이 바꾼 곳을 찾을 때 쓰는 게임 파일입니다. 게임이 업데이트되면 자동으로 새로 준비합니다.</p>
-      {!info && <p className="muted" role="status">준비 중…</p>}
+    <Dialog title="게임 원본" onClose={onClose}>
+      <p>스킨을 합칠 때 비교하는 게임 파일입니다. 게임이 업데이트되면 자동으로 새로 저장합니다.</p>
+      {!info && <p className="muted" role="status">읽는 중…</p>}
       {info?.error && <p className="err" role="alert">{info.error}</p>}
       {error && <p className="err" role="alert">{error}</p>}
-      {info && ready && info.missing > 0 && <p className="warn">게임 파일 {info.missing}개를 읽지 못했습니다. 앱을 껐다 켜면 다시 읽습니다.</p>}
+      {info && ready && info.missing > 0 && <p className="warn">게임 파일 {info.missing}개를 읽지 못했습니다. 앱을 다시 켜면 재시도합니다.</p>}
       {info && info.kept.length > 0 && (
         <ul className="overlaps">
           {info.kept.map(({ version, bytes }) => (
             <li key={version}>
               <span>
-                {version} <span className="muted">{version === info.current ? '지금 게임 버전 · ' : ''}{size(bytes)}</span>
+                {version} <span className="muted">{version === info.current ? '현재 버전 · ' : ''}{size(bytes)}</span>
               </span>
               <button type="button" disabled={asking === version} onClick={() => setAsking(version)}>
                 지우기
@@ -96,8 +96,8 @@ function OriginalsDialog({ state: { info, prepare, remove }, onClose }: { state:
       {asking !== null && (
         <p className="warn" role="alert">
           {asking === info?.current
-            ? `${asking} 원본을 지울까요? 앱을 껐다 켜면 다시 준비합니다.`
-            : `${asking} 원본을 지울까요? 예전 버전이라 다시 만들 수 없습니다.`}
+            ? `${asking} 원본을 지울까요? 앱을 다시 켜면 새로 저장합니다.`
+            : `${asking} 원본을 지울까요? 예전 버전이라 복구할 수 없습니다.`}
         </p>
       )}
       <div className="actions">
@@ -114,7 +114,7 @@ function OriginalsDialog({ state: { info, prepare, remove }, onClose }: { state:
           <>
             {info && !ready && (
               <button type="button" onClick={() => void prepare()}>
-                지금 준비하기
+                다시 시도
               </button>
             )}
             <button type="button" className="primary" autoFocus onClick={onClose}>

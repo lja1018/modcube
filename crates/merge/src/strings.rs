@@ -89,8 +89,8 @@ fn table(text: &str, skin: Option<usize>) -> Result<Table<'_>, Broken> {
   read(text).map_err(|line| Broken { skin, line })
 }
 
-/// 스킨마다 원본과 다른 칸과 새 문구를 모은다. 스킨에 없는 문구나 언어는 지운 것으로 보지 않는다. 예전 버전용 스킨일 수 있다
-fn compare<'a>(base: &Table<'a>, skins: &[Table<'a>]) -> (BTreeMap<(usize, &'a str), Wanted<'a>>, Vec<Added<'a>>) {
+/// 스킨의 문구가 원본의 몇 번째 문구인지 찾는다
+fn finder<'b, 'a>(base: &'b Table<'a>) -> impl Fn(&Entry) -> Option<usize> + use<'a, 'b> {
   let by_id: HashMap<u64, usize> = base.entries.iter().enumerate().map(|(n, e)| (e.id, n)).collect();
   // 이름이 겹치는 문구는 이름만으로 고를 수 없다
   let mut by_key: HashMap<Cow<str>, Option<usize>> = HashMap::new();
@@ -98,7 +98,42 @@ fn compare<'a>(base: &Table<'a>, skins: &[Table<'a>]) -> (BTreeMap<(usize, &'a s
     by_key.entry(value(e.key)).and_modify(|v| *v = None).or_insert(Some(n));
   }
   // 번호가 같아도 이름이 다르면 다른 문구다. 번호가 달라도 이름이 같으면 같은 문구다
-  let find = |e: &Entry| by_id.get(&e.id).copied().filter(|n| same(base.entries[*n].key, e.key)).or_else(|| *by_key.get(&value(e.key))?);
+  move |e| by_id.get(&e.id).copied().filter(|n| same(base.entries[*n].key, e.key)).or_else(|| *by_key.get(&value(e.key))?)
+}
+
+/// 스킨 파일에서 `keys` 에 든 이름의 문구를 원본 글자로 되돌린다. 원본에 없는 문구는 지운다
+pub fn without(original: Option<&[u8]>, skin: &[u8], keys: &HashSet<&str>) -> Result<Vec<u8>, Broken> {
+  let base = table(original.map_or(Ok(EMPTY), |b| text(b, None))?, None)?;
+  let source = text(skin, Some(0))?;
+  let table = table(source, Some(0))?;
+  let find = finder(&base);
+  let mut edits: Vec<Edit> = Vec::new();
+  let mut gone = vec![false; table.entries.len()];
+  for (n, e) in table.entries.iter().enumerate().filter(|(_, e)| keys.contains(&*value(e.key))) {
+    let Some(at) = find(e) else {
+      gone[n] = true;
+      continue;
+    };
+    for f in &e.fields {
+      if let Some(o) = base.entries[at].fields.iter().find(|o| o.name == f.name) {
+        edits.push((f.at.start, f.at.end, o.raw.into()));
+      }
+    }
+  }
+  // 뒤에 남는 문구가 있으면 그 문구 앞까지, 없으면 앞에 남은 문구 뒤부터 쉼표째 지운다
+  let kept = gone.iter().rposition(|g| !g);
+  for n in (0..kept.unwrap_or(0)).filter(|n| gone[*n]) {
+    edits.push((table.entries[n].start, table.entries[n + 1].start, "".into()));
+  }
+  if let Some(last) = table.entries.last().filter(|_| gone.last() == Some(&true)) {
+    edits.push((kept.map_or(table.start, |n| table.entries[n].end), last.end, "".into()));
+  }
+  Ok(apply(source, edits))
+}
+
+/// 스킨마다 원본과 다른 칸과 새 문구를 모은다. 스킨에 없는 문구나 언어는 지운 것으로 보지 않는다. 예전 버전용 스킨일 수 있다
+fn compare<'a>(base: &Table<'a>, skins: &[Table<'a>]) -> (BTreeMap<(usize, &'a str), Wanted<'a>>, Vec<Added<'a>>) {
+  let find = finder(base);
 
   let mut changed: BTreeMap<(usize, &str), Wanted> = BTreeMap::new();
   let mut added: Vec<Added> = Vec::new();
@@ -139,7 +174,7 @@ fn compare<'a>(base: &Table<'a>, skins: &[Table<'a>]) -> (BTreeMap<(usize, &'a s
   }
 
   // 위쪽 스킨의 문구가 앞에 있으므로, 번호가 겹치면 아래쪽 스킨의 문구가 새 번호를 받는다
-  let mut used: HashSet<u64> = by_id.into_keys().collect();
+  let mut used: HashSet<u64> = base.entries.iter().map(|e| e.id).collect();
   let taken: HashSet<u64> = skins.iter().flat_map(|t| &t.entries).map(|e| e.id).collect();
   let mut free = FREE_ID;
   for a in &mut added {
