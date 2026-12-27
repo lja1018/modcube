@@ -37,7 +37,7 @@ export function usePlayer(onError: (text: string) => void) {
     } catch {
       if (mine !== turn.current) return;
       stop();
-      onError('재생할 수 없는 소리입니다');
+      onError('재생할 수 없습니다');
     }
   };
   return { playing, play, stop };
@@ -75,6 +75,6 @@ export function FontSample({ id, load }: { id: string; load: () => Promise<FontD
       if (face) document.fonts.delete(face);
     };
   }, [id]);
-  if (family === null) return <span className="muted">미리 볼 수 없는 글꼴입니다</span>;
+  if (family === null) return <span className="muted">미리보기 없음</span>;
   return <span className="sample" style={{ fontFamily: family, visibility: family ? undefined : 'hidden' }}>조드 룬 · 최고급 갑옷 · Zod Rune 123</span>;
 }

@@ -47,7 +47,7 @@ export function DeleteDialog({ name, onDelete, onClose }: { name: string; onDele
   return (
     <Dialog title="스킨 삭제" onClose={onClose}>
       <p>
-        <b>{name}</b> 스킨을 삭제할까요? 휴지통에서 되살릴 수 있습니다. 만들어 둔 모드는 그대로입니다.
+        <b>{name}</b> 스킨을 삭제할까요? 휴지통에서 복구할 수 있습니다.
       </p>
       <div className="actions">
         <button type="button" autoFocus onClick={onClose}>
@@ -65,13 +65,13 @@ export function OverlapDialog({ skin, onClose }: { skin: Skin; onClose: () => vo
   return (
     <Dialog title="겹치는 스킨" onClose={onClose}>
       <p>
-        <b>{skin.name}</b> 스킨과 같은 파일을 바꾸는 스킨입니다. 겹치는 부분은 목록에서 아래쪽 스킨이 덮어씁니다.
+        <b>{skin.name}</b> 스킨과 같은 파일을 바꾸는 스킨입니다. 아래쪽 스킨이 우선합니다.
       </p>
       <ul className="overlaps">
         {skin.overlaps.map((o) => (
           <li key={o.name}>
             <span>{o.name}</span>
-            <span className="muted">파일 {o.files}개 겹침</span>
+            <span className="muted">파일 {o.files}개</span>
           </li>
         ))}
       </ul>
@@ -117,7 +117,7 @@ export function PictureDialog({ name, load, onChange, onClose }: {
       {error ? (
         <p className="err" role="alert">{error}</p>
       ) : (
-        url && <img src={url} alt={`${name} 예시`} onError={() => setError('그림을 열 수 없습니다. 파일이 깨졌을 수 있습니다')} />
+        url && <img src={url} alt={`${name} 예시`} onError={() => setError('그림을 열 수 없습니다')} />
       )}
       <div className="actions">
         <button
@@ -126,7 +126,7 @@ export function PictureDialog({ name, load, onChange, onClose }: {
             if (await onChange()) setVersion((v) => v + 1);
           }}
         >
-          다른 그림으로 바꾸기
+          변경
         </button>
         <button type="button" className="primary" autoFocus onClick={onClose}>
           닫기

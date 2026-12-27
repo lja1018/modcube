@@ -46,7 +46,7 @@ export function ConflictDialog({ backend, review, order, progress, error, onBuil
 
   const build = () => onBuild({ fingerprint: review.fingerprint, files: toPicks(words.at(-1)!), images: toImagePicks(pictures.at(-1)!), parts: toPartPicks(parts, placed.at(-1)!), assets: toImagePicks(chosen.at(-1)!) });
   const close = () => {
-    if (words.length + pictures.length + placed.length + chosen.length > 4) setNote('고른 것이 저장되지 않습니다. 그래도 닫으려면 취소를 누르세요.');
+    if (words.length + pictures.length + placed.length + chosen.length > 4) setNote('선택한 내용이 저장되지 않습니다. 닫으려면 취소를 누르세요.');
     else onClose();
   };
 
@@ -67,13 +67,13 @@ export function ConflictDialog({ backend, review, order, progress, error, onBuil
   useEffect(() => setNote(''), [words, pictures, placed, chosen, tab]);
 
   return (
-    <Dialog title={`충돌한 곳 ${total}개`} size="full" busy={busy} onClose={close}>
-      {fresh === 0 && <p>전에 고른 대로 채워 두었습니다. 바꿀 것이 없으면 모드 만들기를 누르세요.</p>}
+    <Dialog title={`충돌 ${total}개`} size="full" busy={busy} onClose={close}>
+      {fresh === 0 && <p>이전에 선택한 대로 채웠습니다.</p>}
       {tabs.length > 1 && (
-        <div className="tabs" role="tablist" aria-label="충돌한 것">
+        <div className="tabs" role="tablist" aria-label="충돌 종류">
           {tabs.map((t) => (
             <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} onClick={() => setTab(t.id)}>
-              {t.name} {t.count}개{t.fresh > 0 && fresh < total && <b> · 새 충돌 {t.fresh}개</b>}
+              {t.name} {t.count}{t.fresh > 0 && fresh < total && <b> · 새 충돌 {t.fresh}</b>}
             </button>
           ))}
         </div>
@@ -100,7 +100,7 @@ export function ConflictDialog({ backend, review, order, progress, error, onBuil
           </>
         ) : (
           <>
-            <span className="muted">↑↓ 줄 이동 · ←→ 고르기 · {tab === 'words' && 'Enter 직접 쓰기 · '}Ctrl+Z 되돌리기 · {tab !== 'assets' && 'Ctrl+F 찾기 · '}Ctrl+Enter 모드 만들기</span>
+            <span className="muted">↑↓ 이동 · ←→ 선택 · {tab === 'words' && 'Enter 직접 입력 · '}Ctrl+Z 되돌리기 · {tab !== 'assets' && 'Ctrl+F 찾기 · '}Ctrl+Enter 모드 만들기</span>
             <button type="button" onClick={onClose}>취소</button>
             <button type="button" className="primary" onClick={build}>모드 만들기</button>
           </>

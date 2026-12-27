@@ -83,11 +83,11 @@ impl Merger {
 
   /// 게임에 없는 파일이면 None
   pub fn original(&self, rel: &str) -> std::result::Result<Option<Vec<u8>>, String> {
-    let Some(pack) = &self.pack else { return Err("비교할 게임 원본이 아직 준비되지 않았습니다".into()) };
+    let Some(pack) = &self.pack else { return Err("게임 원본이 아직 준비되지 않았습니다".into()) };
     let packed = {
       let mut pack = pack.lock().unwrap_or_else(|e| e.into_inner());
       match pack.packed(rel) {
-        Ok(None) if pack.contains(rel) => return Err("비교할 게임 원본에 이 파일이 빠져 있습니다".into()),
+        Ok(None) if pack.contains(rel) => return Err("게임 원본에 이 파일이 빠져 있습니다".into()),
         got => got,
       }
     };

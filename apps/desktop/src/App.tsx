@@ -181,7 +181,7 @@ export function App({ backend }: { backend: Backend }) {
           새로고침
         </button>
         <span className="muted" role="status">
-          {checking ? `${checking} 확인 중…` : skins && skins.length > 0 && `스킨 ${skins.length}개 중 ${skins.filter((s) => s.enabled).length}개 사용 중`}
+          {checking ? `${checking} 확인 중…` : skins && skins.length > 0 && `스킨 ${skins.length}개 중 ${skins.filter((s) => s.enabled).length}개 적용`}
         </span>
       </header>
 
@@ -202,15 +202,15 @@ export function App({ backend }: { backend: Backend }) {
         <main className="empty">
           <p>스킨이 없습니다.</p>
           <p className="muted">
-            zip, mpq 파일이나 폴더를 여기에 끌어다 놓으세요.
+            zip, mpq, 폴더를 끌어다 놓으세요.
           </p>
         </main>
       )}
-      {skins && skins.length > 0 && <p className="guide">겹치는 부분은 아래쪽 스킨이 덮어씁니다. 끌어서 순서를 바꿀 수 있습니다.</p>}
+      {skins && skins.length > 0 && <p className="guide">스킨에 지정한 순서대로 적용합니다.</p>}
       {skins && skins.length > 0 && <SkinTable skins={skins} onEnable={enable} onMove={move} onAction={act} />}
       {skins && skins.length > 0 && status && <BuildPanel backend={backend} status={status} on={skins.filter((s) => s.enabled).map((s) => s.name)} run={run} say={say} originals={originals} />}
 
-      {hover && <div className="drop-here">여기에 놓으면 추가됩니다</div>}
+      {hover && <div className="drop-here">놓으면 추가</div>}
 
       {needing && (
         <GameNeededDialog
@@ -235,7 +235,7 @@ export function App({ backend }: { backend: Backend }) {
         />
       )}
       {open?.action === 'rename' && (
-        <TextDialog title="이름 수정" label="스킨 이름" value={open.skin.name} onClose={close} onSave={(t) => run(() => backend.rename(open.skin.name, t))} />
+        <TextDialog title="이름 수정" label="이름" value={open.skin.name} onClose={close} onSave={(t) => run(() => backend.rename(open.skin.name, t))} />
       )}
       {open?.action === 'describe' && (
         <TextDialog

@@ -399,7 +399,7 @@ impl Library {
       plan.push((f, new, old, files_to_copy(f, &c.places)?));
     }
     if plan.is_empty() {
-      return err("추가할 스킨을 골라 주세요");
+      return err("추가할 스킨을 선택해 주세요");
     }
 
     // 전부 복사해 둔 다음에야 보관함을 바꾼다

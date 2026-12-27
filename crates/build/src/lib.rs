@@ -420,7 +420,7 @@ impl Builder {
   pub fn game(&self) -> Result<Game> {
     match &self.settings.game {
       Some(dir) => Game::open(dir),
-      None => err("디아블로 2 레저렉션이 설치된 폴더를 먼저 골라 주세요"),
+      None => err("디아블로 2 레저렉션 폴더를 먼저 선택해 주세요"),
     }
   }
 
@@ -478,7 +478,7 @@ impl Builder {
     }
 
     if picks.is_some_and(|p| p.fingerprint != plan.fingerprint) {
-      return err("고르는 동안 스킨이나 게임이 바뀌었습니다. 창을 닫고 모드 만들기를 다시 눌러 주세요");
+      return err("선택하는 동안 스킨이나 게임이 바뀌었습니다. 모드 만들기를 다시 눌러 주세요");
     }
     let Merging { ready, merged, conflicts, mut parts, unmerged } = merge_all(&plan, &merger, picks, cancel)?;
     let (items, mut images, same) = look_all(&plan, picks, cancel)?;

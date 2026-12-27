@@ -152,7 +152,7 @@ impl<T> Options<T> {
     let clash = all.len() > 1;
     let wanted = picks.filter(|_| clash).and_then(|p| p.get(&file)).map_or(&base, |p| &p.id);
     let Some(n) = all.iter().position(|(o, _)| o.id == *wanted) else {
-      return if all.is_empty() { Ok(None) } else { err("고르는 동안 스킨의 소리나 글꼴이 바뀌었습니다. 창을 닫고 모드 만들기를 다시 눌러 주세요") };
+      return if all.is_empty() { Ok(None) } else { err("선택하는 동안 스킨의 소리나 글꼴이 바뀌었습니다. 모드 만들기를 다시 눌러 주세요") };
     };
     if clash {
       conflicts.push(AssetConflict { file, rune, options: all.iter().map(|(o, _)| o.clone()).collect(), base, saved: None });
@@ -255,7 +255,7 @@ fn sounds<'m>(layers: &[Layer], store: &Store, game: &dyn Fn() -> &'m Merger, pi
         break;
       }
       // 고른 것이 없으면 전처럼 아래쪽 스킨의 것이 그대로 들어간다
-      return if must { err("룬 소리를 바꾸려면 비교용 게임 원본이 필요합니다. 원본이 준비되면 다시 눌러 주세요") } else { Ok(()) };
+      return if must { err("룬 소리를 바꾸려면 게임 원본이 필요합니다. 잠시 후 다시 눌러 주세요") } else { Ok(()) };
     };
     write_rows(&mut misc, &mut sounds, &wanted)?;
     for (name, t) in [("misc.txt", misc), ("sounds.txt", sounds)] {

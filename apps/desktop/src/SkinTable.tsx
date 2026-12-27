@@ -7,7 +7,7 @@ export type Action = 'rename' | 'describe' | 'folder' | 'delete' | 'picture' | '
 const MENU: [Action, string][] = [
   ['rename', '이름 수정'],
   ['describe', '설명 수정'],
-  ['setPicture', '예시 그림 넣기'],
+  ['setPicture', '예시 그림 추가'],
   ['folder', '폴더 열기'],
   ['delete', '삭제'],
 ];
@@ -101,7 +101,7 @@ export function SkinTable({ skins, onEnable, onMove, onAction }: {
           <tr>
             <th className="c-on">적용</th>
             <th className="c-order">순서</th>
-            <th className="c-name">스킨 이름</th>
+            <th className="c-name">이름</th>
             <th>설명</th>
             <th className="c-picture">예시</th>
             <th className="c-state">상태</th>
@@ -126,7 +126,7 @@ export function SkinTable({ skins, onEnable, onMove, onAction }: {
                 <input type="checkbox" aria-label={`${s.name} 적용`} checked={s.enabled} onChange={(e) => onEnable(s.name, e.target.checked)} />
               </td>
               <td className="c-order">
-                <span className="grip" title="끌어서 순서 바꾸기">
+                <span className="grip" title="끌어서 순서 변경">
                   ⠿ <b>{i + 1}</b>
                 </span>
                 <button type="button" aria-label={`${s.name} 위로`} disabled={i === 0} onClick={() => onMove(s.name, i - 1)}>
@@ -153,7 +153,7 @@ export function SkinTable({ skins, onEnable, onMove, onAction }: {
                 {s.files === 0 && <span className="err">파일 없음</span>}
                 {s.overlaps.length > 0 && (
                   <button type="button" className="link" onClick={() => onAction('overlaps', s)}>
-                    스킨 {s.overlaps.length}개와 겹침
+                    {s.overlaps.length}개와 겹침
                   </button>
                 )}
               </td>
@@ -181,7 +181,7 @@ export function SkinTable({ skins, onEnable, onMove, onAction }: {
           <div className="menu" role="menu" style={{ right: menu.right, top: menu.top }}>
             {MENU.map(([action, label], n) => (
               <button key={action} type="button" role="menuitem" autoFocus={n === 0} onClick={() => onAction(action, menu.skin)}>
-                {action === 'setPicture' && menu.skin.hasImage ? '예시 그림 바꾸기' : label}
+                {action === 'setPicture' && menu.skin.hasImage ? '예시 그림 변경' : label}
               </button>
             ))}
           </div>

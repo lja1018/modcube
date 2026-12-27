@@ -24,11 +24,11 @@ export function Places({ loose, placing, resolved, onChange }: {
 
   return (
     <div className="places">
-      <p className="muted">폴더 없이 파일만 있습니다. 이름이 같은 게임 파일 자리에 넣습니다.</p>
+      <p className="muted">폴더 정보가 없어 이름이 같은 게임 파일의 폴더에 넣습니다.</p>
 
       {sure.length > 0 && (
         <details>
-          <summary>파일 {sure.length}개는 자리를 찾았습니다. 목록 보기</summary>
+          <summary>폴더를 찾은 파일 {sure.length}개</summary>
           <ul>
             {sure.map((i) => (
               <li key={i}>
@@ -41,8 +41,8 @@ export function Places({ loose, placing, resolved, onChange }: {
 
       {groups.length > 0 && (
         <section>
-          <h3>어디에 넣을지 골라 주세요</h3>
-          <p className="muted">이름이 같은 게임 파일이 여러 폴더에 있습니다.</p>
+          <h3>넣을 폴더 선택</h3>
+          <p className="muted">같은 이름의 게임 파일이 여러 폴더에 있습니다.</p>
           {groups.map(({ key, folders, files }) => {
             const pick = picks[key];
             const title = files.length === 1 ? loose[files[0]!]!.name : `${loose[files[0]!]!.name} 등 파일 ${files.length}개`;
@@ -62,7 +62,7 @@ export function Places({ loose, placing, resolved, onChange }: {
                   onChange={(e) => onChange({ ...placing, picks: { ...picks, [key]: e.target.value === 'out' ? null : e.target.value.slice(3) } })}
                 >
                   <option value="" disabled>
-                    폴더를 골라 주세요
+                    폴더 선택
                   </option>
                   {folders.map((f) => (
                     <option key={f} value={`in:${f}`}>
@@ -79,20 +79,20 @@ export function Places({ loose, placing, resolved, onChange }: {
 
       {clashes.length > 0 && (
         <section>
-          <h3>어느 파일을 쓸지 골라 주세요</h3>
-          <p className="muted">들어갈 자리가 같은 파일들입니다. 고르지 않은 것은 빠집니다.</p>
+          <h3>사용할 파일 선택</h3>
+          <p className="muted">같은 위치에 들어갈 파일이 여러 개입니다.</p>
           {clashes.map(({ key, from, spots }) => (
             <fieldset key={key}>
-              <legend>{spots.length === 1 ? spots[0]!.to : `${spots[0]!.to} 등 ${spots.length}자리`}</legend>
+              <legend>{spots.length === 1 ? spots[0]!.to : `${spots[0]!.to} 등 ${spots.length}곳`}</legend>
               {from.map((folder, n) => (
                 <label key={n}>
                   <input type="radio" name={key} checked={keeps[key] === n} onChange={() => onChange({ ...placing, keeps: { ...keeps, [key]: n } })} />{' '}
-                  {folder ? `${folder} 폴더에 있는 것` : '폴더 밖에 있는 것'}
+                  {folder ? `${folder} 폴더의 파일` : '폴더 밖의 파일'}
                 </label>
               ))}
               {spots.length > 1 && (
                 <details>
-                  <summary>겹치는 자리 보기</summary>
+                  <summary>겹치는 위치</summary>
                   <ul>
                     {spots.map((s) => (
                       <li key={s.to}>{s.to}</li>
@@ -111,19 +111,19 @@ export function Places({ loose, placing, resolved, onChange }: {
             {wrong.length > 0
               ? `게임에 없는 파일 ${unknown.length}개`
               : out > 0
-                ? `게임에 없어서 빠지는 파일 ${out}개`
-                : `게임에 없는 파일 ${unknown.length}개도 적은 폴더에 넣습니다`}
+                ? `게임에 없어 제외한 파일 ${out}개`
+                : `게임에 없는 파일 ${unknown.length}개 (입력한 폴더에 추가)`}
           </h3>
-          {out > 0 && <p>스킨 제작자가 새로 만든 파일이면, 뺐을 때 게임에 안 나올 수 있습니다. 넣을 폴더를 알면 직접 적어 주세요.</p>}
+          {out > 0 && <p>스킨에 필요한 파일이면 넣을 폴더를 입력해 주세요.</p>}
           <details>
-            <summary>넣을 폴더 직접 적기</summary>
-            <p className="muted">hd, global, local 중 하나로 시작해야 합니다. 비워 두면 빠집니다.</p>
+            <summary>폴더 직접 입력</summary>
+            <p className="muted">hd, global, local 로 시작해야 합니다. 비우면 제외합니다.</p>
             {unknown.length > 1 && (
               <div className="choose">
                 <input
                   className="name"
                   aria-label="모든 파일을 넣을 폴더"
-                  placeholder="모두 같은 폴더에 넣을 때"
+                  placeholder="전체 폴더"
                   spellCheck={false}
                   value={all}
                   onChange={(e) => setAll(e.target.value)}
@@ -131,7 +131,7 @@ export function Places({ loose, placing, resolved, onChange }: {
                   onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
                 />
                 <button type="button" onClick={() => onChange({ ...placing, typed: Object.fromEntries(unknown.map((i) => [i, all])) })}>
-                  모두 이 폴더로
+                  전체 적용
                 </button>
               </div>
             )}
@@ -148,7 +148,7 @@ export function Places({ loose, placing, resolved, onChange }: {
                     onChange={(e) => onChange({ ...placing, typed: { ...typed, [i]: e.target.value } })}
                     onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
                   />
-                  {wrong.includes(i) && <small className="err">hd, global, local 중 하나로 시작해야 합니다</small>}
+                  {wrong.includes(i) && <small className="err">hd, global, local 로 시작해야 합니다</small>}
                 </span>
               </label>
             ))}
@@ -158,12 +158,12 @@ export function Places({ loose, placing, resolved, onChange }: {
 
       <p role="status" className={resolved.left + wrong.length > 0 ? 'warn' : 'muted'}>
         {resolved.left > 0
-          ? `${resolved.left}개를 더 골라야 추가할 수 있습니다.`
+          ? `${resolved.left}개를 더 선택해 주세요.`
           : wrong.length > 0
-            ? `잘못 적은 폴더 ${wrong.length}개를 고쳐 주세요.`
+            ? `잘못된 폴더 ${wrong.length}개를 수정해 주세요.`
             : places.every((p) => p === null)
-              ? '넣을 파일이 없습니다. 폴더를 정해 주세요.'
-              : `파일 ${loose.length}개 중 ${places.filter((p) => p !== null).length}개를 넣습니다.`}
+              ? '추가할 파일이 없습니다.'
+              : `파일 ${loose.length}개 중 ${places.filter((p) => p !== null).length}개 추가`}
       </p>
     </div>
   );

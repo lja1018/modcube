@@ -21,13 +21,13 @@ export function CustomLines({ backend, custom, busy, run }: {
     <>
       <div className="line">
         <span className="label">룬 소리</span>
-        <span className={sounds.length > 0 ? 'path' : 'path muted'} title={text}>{text || '지정한 소리가 없습니다'}</span>
-        <button type="button" className="push" disabled={busy} onClick={() => setOpen('sound')}>룬 소리 지정</button>
+        <span className={sounds.length > 0 ? 'path' : 'path muted'} title={text}>{text || '없음'}</span>
+        <button type="button" className="push" aria-label="룬 소리 변경" disabled={busy} onClick={() => setOpen('sound')}>변경</button>
       </div>
       <div className="line">
         <span className="label">글꼴</span>
-        <span className={font ? 'path' : 'path muted'}>{font ? font.name : '지정한 글꼴이 없습니다'}</span>
-        <button type="button" className="push" disabled={busy} onClick={() => setOpen('font')}>글꼴 지정</button>
+        <span className={font ? 'path' : 'path muted'}>{font ? font.name : '없음'}</span>
+        <button type="button" className="push" aria-label="글꼴 변경" disabled={busy} onClick={() => setOpen('font')}>변경</button>
       </div>
       {open === 'sound' && <SoundDialog backend={backend} sounds={sounds} run={run} onClose={() => setOpen(null)} />}
       {open === 'font' && <FontDialog backend={backend} font={font} run={run} onClose={() => setOpen(null)} />}
@@ -70,14 +70,14 @@ function SoundDialog({ backend, sounds, run, onClose }: Props & { sounds: Custom
               <select aria-label={`${s.name} 마지막 룬`} value={s.to} onChange={(e) => place(s, Math.min(s.from, Number(e.target.value)), Number(e.target.value))}>{runes}</select>
               까지
               <span className="path" title={s.name}>{s.name}</span>
-              <button type="button" onClick={() => void play(s.id, () => backend.customSound(s.id))}>{playing === s.id ? '멈추기' : '듣기'}</button>
+              <button type="button" onClick={() => void play(s.id, () => backend.customSound(s.id))}>{playing === s.id ? '정지' : '듣기'}</button>
               <button type="button" aria-label={`${s.name} 빼기`} onClick={() => { stop(); void attempt(() => run(() => backend.removeSound(s.id))); }}>빼기</button>
             </li>
           ))}
         </ul>
       )}
-      {sounds.some((s, n) => sounds.slice(n + 1).some((o) => s.from <= o.to && o.from <= s.to)) && <p className="warn">범위가 겹치는 룬에서는 아래쪽 소리가 납니다.</p>}
-      <button type="button" onClick={() => void add()}>소리 파일 추가</button> <span className="muted">flac 파일만 됩니다</span>
+      {sounds.some((s, n) => sounds.slice(n + 1).some((o) => s.from <= o.to && o.from <= s.to)) && <p className="warn">겹치는 룬은 아래쪽 소리가 납니다.</p>}
+      <button type="button" onClick={() => void add()}>추가</button> <span className="muted">flac 파일</span>
       {error && <p className="err" role="alert">{error}</p>}
       <div className="actions">
         <button type="button" className="primary" onClick={onClose}>확인</button>
@@ -109,22 +109,22 @@ function FontDialog({ backend, font, run, onClose }: Props & { font: Custom['fon
             <b>{font.name}</b>
             <FontSample id={font.id} load={() => backend.customFont()} />
           </div>
-          {font.hangul === 'none' && <p className="err">한글이 없는 글꼴입니다. 게임에서 한글이 안 보일 수 있습니다.</p>}
-          {font.hangul === 'some' && <p className="warn">한글이 일부 빠진 글꼴입니다. 게임에서 안 보이는 글자가 있을 수 있습니다.</p>}
+          {font.hangul === 'none' && <p className="err">한글이 없는 글꼴입니다.</p>}
+          {font.hangul === 'some' && <p className="warn">일부 한글이 없는 글꼴입니다.</p>}
           <fieldset className="targets">
-            <legend>바꿀 게임 글꼴</legend>
+            <legend>적용할 글꼴</legend>
             {FONTS.map((f) => (
               <label key={f}>
                 <input type="checkbox" checked={font.targets.includes(f)} disabled={font.targets.length === 1 && font.targets[0] === f} onChange={(e) => void target(f, e.target.checked)} /> {f}
               </label>
             ))}
-            <span className="muted">안 바뀐 글자가 있으면 다른 것도 체크해 보세요.</span>
+            <span className="muted">안 바뀌는 글자가 있으면 더 체크하세요.</span>
           </fieldset>
         </>
       )}
-      <button type="button" onClick={() => void pick()}>{font ? '다른 글꼴 고르기' : '글꼴 파일 고르기'}</button>{' '}
-      {font && <button type="button" onClick={() => void attempt(() => run(() => backend.setFont(null)))}>글꼴 빼기</button>}{' '}
-      <span className="muted">ttf 파일만 됩니다</span>
+      <button type="button" onClick={() => void pick()}>{font ? '변경' : '추가'}</button>{' '}
+      {font && <button type="button" onClick={() => void attempt(() => run(() => backend.setFont(null)))}>빼기</button>}{' '}
+      <span className="muted">ttf 파일</span>
       {error && <p className="err" role="alert">{error}</p>}
       <div className="actions">
         <button type="button" className="primary" onClick={onClose}>확인</button>

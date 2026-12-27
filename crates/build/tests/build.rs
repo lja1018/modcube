@@ -401,7 +401,7 @@ fn says_why_a_file_could_not_be_merged() {
   b.add("아래", &[(UI, "[ ]"), (broken, "[]")]);
   let r = b.build().unwrap();
   let reasons: Vec<_> = r.unmerged.iter().map(|u| (u.reason.as_str(), u.files[0].as_str())).collect();
-  assert_eq!(reasons, [("비교할 게임 원본에 이 파일이 빠져 있습니다", UI), ("위 스킨의 파일을 2번째 줄에서 읽지 못했습니다", broken)]);
+  assert_eq!(reasons, [("게임 원본에 이 파일이 빠져 있습니다", UI), ("위 스킨의 파일을 2번째 줄에서 읽지 못했습니다", broken)]);
   assert_eq!((b.read(UI), b.read(broken)), ("[ ]".into(), "[]".into()));
 }
 

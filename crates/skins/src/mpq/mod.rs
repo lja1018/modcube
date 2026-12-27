@@ -469,7 +469,7 @@ pub(crate) fn extract(path: &Path, dest: &Path, known: &dyn Fn() -> Vec<String>)
   if unknown > 0 {
     let names = known();
     if names.is_empty() {
-      no_match = "게임 파일 이름과 맞춰 볼 수도 없음. 게임 폴더를 정하고 비교용 게임 원본이 준비된 뒤 다시 추가해 주세요";
+      no_match = "게임 파일 이름과 맞춰 볼 수도 없음. 게임 폴더를 정하고 게임 원본을 읽은 뒤 다시 추가해 주세요";
     }
     for name in names {
       add(name.as_bytes());
