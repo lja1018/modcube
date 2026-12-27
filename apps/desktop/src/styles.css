@@ -188,3 +188,14 @@ dialog.full > .tab[hidden] { display: none; }
 .values small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .values pre { flex: 1; min-height: 0; margin: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); overflow: auto; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .values .picked pre { border-color: var(--accent); }
+
+/* 룬 소리와 글꼴 */
+.sounds { list-style: none; margin: 0 0 12px; padding: 0; max-height: 46vh; overflow: auto; }
+.sounds li { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-top: 1px solid var(--line); }
+.sounds select { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 5px 6px; }
+.sounds .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sample { font-size: 20px; line-height: 1.4; }
+.font-now { display: grid; gap: 6px; margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); overflow-wrap: anywhere; }
+.targets { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; }
+.asset { display: flex; gap: 4px; min-width: 0; }
+.assets button.option { width: auto; min-width: 170px; max-width: 420px; min-height: 34px; justify-items: start; padding: 4px 10px; text-align: left; }

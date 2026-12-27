@@ -1,6 +1,6 @@
 import type { ImageConflict, Picks } from './backend.ts';
 
-/** 파일 하나를 고르는 데 필요한 것. 이미지와 배치·모델이 함께 쓴다 */
+/** 파일 하나를 고르는 데 필요한 것. 이미지, 배치·모델, 소리·글꼴이 함께 쓴다 */
 interface Choosable {
   file: string;
   options: { id: string; skins: string[] }[];
@@ -13,11 +13,11 @@ export const folderOf = (file: string) => file.slice(0, Math.max(0, file.lastInd
 export const nameOf = (file: string) => file.slice(file.lastIndexOf('/') + 1).replace(/\.(sprite|json)$/i, '');
 
 /** 전에 고른 것. 그냥 둔 곳은 넣지 않아 계속 아래쪽 스킨을 따른다 */
-export function savedImages(images: ImageConflict[]): ImageChoices {
+export function savedImages(images: Pick<ImageConflict, 'file' | 'saved'>[]): ImageChoices {
   return new Map(images.flatMap(({ file, saved }) => (saved && saved.id !== null ? [[file, { id: saved.id, hand: saved.hand }] as const] : [])));
 }
 
-export const pickedOf = (image: ImageConflict, choices: ImageChoices): string => choices.get(image.file)?.id ?? image.base;
+export const pickedOf = (image: Pick<ImageConflict, 'file' | 'base'>, choices: ImageChoices): string => choices.get(image.file)?.id ?? image.base;
 
 /** 이 이미지들을 바꾼 스킨을 목록 순서대로 */
 export function imageSkins(images: Choosable[], order: string[]): string[] {

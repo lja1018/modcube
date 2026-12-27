@@ -2,19 +2,26 @@
 //!
 //! 켠 스킨을 목록 순서대로 겹쳐 `<게임>/mods/<이름>/<이름>.mpq/` 를 만든다.
 //! 여러 스킨에 있는 문자열, 화면 배치, `hd` 의 JSON 은 게임 원본과 비교해 합치고, 그림은 어느 스킨의 것을 쓸지 고른다.
+//! 룬 드랍 소리와 글꼴은 직접 지정할 수 있고, 스킨의 것과 다르면 어느 것을 쓸지 고른다.
 //! 그 밖의 같은 파일은 아래쪽 스킨의 것을 쓴다.
 //! 작업용 폴더 `mods/.modcube/` 안에 다 만든 뒤 이름만 바꿔 넣으므로, 실패하거나 취소해도 쓰던 모드는 그대로다.
 
+mod assets;
 mod choices;
+mod custom;
 mod images;
 mod merging;
 mod plan;
 mod sprite;
+mod table;
 
 pub use choices::{Saved, SavedPick};
+pub use custom::{Custom, CustomFont, CustomSound, Hangul};
 pub use modcube_game::Game;
 
+use assets::Assets;
 use choices::{Choices, Used};
+use custom::Store;
 use merging::{Merger, Outcome};
 use modcube_game::Originals;
 use modcube_merge::{Cell, Part, PartKind};
@@ -22,6 +29,7 @@ use modcube_skins::{Error, IoContext, Library, Result, Source, err, key};
 use plan::{From, Item, Plan};
 use serde::{Deserialize, Serialize};
 use std::{
+  cell::OnceCell,
   collections::{BTreeMap, HashMap, HashSet},
   fs, io,
   path::{Path, PathBuf},
@@ -86,6 +94,7 @@ pub struct Status {
   pub can_restore: bool,
   /// 게임 수치 표가 들어 있어 캐릭터에 영향을 줄 수 있는 켜진 스킨
   pub risky: Vec<String>,
+  pub custom: Custom,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -101,6 +110,8 @@ pub struct Built {
   pub conflicts: usize,
   /// 여러 스킨이 다르게 바꿔 하나를 골라 넣은 그림
   pub images: usize,
+  /// 여러 개 중에 하나를 골라 넣은 룬 소리와 글꼴
+  pub assets: usize,
   /// 합치지 못한 파일. 이유가 같은 것끼리 모은다
   pub unmerged: Vec<Unmerged>,
   pub millis: u64,
@@ -135,6 +146,31 @@ pub struct Review {
   pub saved: HashMap<String, HashMap<usize, Saved>>,
   pub images: Vec<ImageConflict>,
   pub parts: Vec<PartConflict>,
+  pub assets: Vec<AssetConflict>,
+}
+
+/// 룬 하나의 소리나 게임 글꼴 하나를 바꾸는 것이 여러 개인 곳
+#[derive(Debug, Clone, Serialize)]
+pub struct AssetConflict {
+  /// 이 충돌의 이름. 글꼴이면 게임 글꼴 이름이다
+  pub file: String,
+  /// 몇 번 룬의 소리인지. 글꼴이면 None
+  pub rune: Option<u32>,
+  /// 목록 순서대로 스킨들의 것, 직접 지정한 것. 내용이 같으면 하나로 묶는다
+  pub options: Vec<AssetOption>,
+  /// 고르지 않으면 넣는 것. 직접 지정한 것이고, 없으면 가장 아래쪽 스킨의 것이다
+  pub base: String,
+  /// 전에 해결한 방법. 새 충돌이면 None
+  pub saved: Option<SavedPick>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AssetOption {
+  /// 내용으로 만든 값
+  pub id: String,
+  pub skins: Vec<String>,
+  /// 직접 지정한 것인지
+  pub custom: bool,
 }
 
 /// 화면 배치나 `hd` 의 JSON 에서 여러 스킨이 다르게 바꾼 곳 하나
@@ -208,11 +244,14 @@ pub struct Picks {
   /// `PartConflict::file` → `PartConflict::at` → 고른 것
   #[serde(default)]
   pub parts: HashMap<String, HashMap<usize, IdPick>>,
+  /// `AssetConflict::file` → 고른 것
+  #[serde(default)]
+  pub assets: HashMap<String, IdPick>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct IdPick {
-  /// `ImageOption::id` 나 `PartOption::id`
+  /// `ImageOption::id`, `PartOption::id`, `AssetOption::id`
   pub id: String,
   /// 하나씩 직접 고른 것
   pub hand: bool,
@@ -230,8 +269,11 @@ pub struct Builder {
   originals: Originals,
   settings: Settings,
   choices: Choices,
+  custom: Store,
   /// 마지막으로 돌려준 충돌의 그림 파일. (파일, 스킨 이름) 으로 찾는다
   previews: HashMap<(String, String), PathBuf>,
+  /// 마지막으로 돌려준 충돌의 소리와 글꼴 파일. (충돌, 고를 것의 id) 로 찾는다
+  samples: HashMap<(String, String), PathBuf>,
 }
 
 /// 한 이름의 모드가 쓰는 폴더들. 모두 `mods` 안이라 이름 바꾸기만으로 옮겨진다
@@ -351,7 +393,7 @@ impl Builder {
     if settings.game.is_none() {
       settings.game = modcube_game::find();
     }
-    Builder { file, originals: Originals::new(root), settings, choices: Choices::open(root), previews: HashMap::new() }
+    Builder { file, originals: Originals::new(root), settings, choices: Choices::open(root), custom: Store::open(root), previews: HashMap::new(), samples: HashMap::new() }
   }
 
   fn update(&mut self, change: impl FnOnce(&mut Settings)) -> Result<()> {
@@ -384,7 +426,7 @@ impl Builder {
 
   pub fn status(&self, lib: &Library) -> Result<Status> {
     let game = self.game().ok();
-    let plan = Plan::new(&lib.sources()?, game.as_ref().and_then(|g| self.original(g)))?;
+    let plan = Plan::new(&lib.sources()?, game.as_ref().and_then(|g| self.original(g)), &self.custom.mark())?;
     let (mut state, mut can_restore) = (State::None, false);
     if let Some(g) = &game {
       let p = Places::new(&g.path, &self.settings.name);
@@ -396,7 +438,7 @@ impl Builder {
       };
       can_restore = state != State::Foreign && marker(&p.previous).is_some();
     }
-    Ok(Status { game, name: self.settings.name.clone(), state, can_restore, risky: plan.risky })
+    Ok(Status { game, name: self.settings.name.clone(), state, can_restore, risky: plan.risky, custom: self.custom.custom.clone() })
   }
 
   /// 비교할 원본이 준비되어 있으면 그 버전
@@ -440,17 +482,26 @@ impl Builder {
     }
     let Merging { ready, merged, conflicts, mut parts, unmerged } = merge_all(&plan, &merger, picks, cancel)?;
     let (items, mut images, same) = look_all(&plan, picks, cancel)?;
-    if picks.is_none() && !(conflicts.is_empty() && images.is_empty() && parts.is_empty()) {
+    // 합칠 파일이 없으면 원본을 열지 않았다. 소리와 글꼴에 필요할 때만 연다
+    let opened = OnceCell::new();
+    let pack = || if merger.ready() { &merger } else { opened.get_or_init(|| Merger::new(self.original(&game).and_then(|v| self.originals.open(v).ok()))) };
+    let Assets { items: sounds, conflicts: mut chosen, handled, previews: samples } = assets::look(&sources, &self.custom, &pack, picks.map(|p| &p.assets))?;
+    if picks.is_none() && !(conflicts.is_empty() && images.is_empty() && parts.is_empty() && chosen.is_empty()) {
       let saved = self.choices.known(&conflicts);
       for i in &mut images {
         i.saved = self.choices.known_image(i);
       }
       self.choices.fill_parts(&mut parts);
+      for a in &mut chosen {
+        a.saved = self.choices.known_asset(a);
+      }
       self.previews = previews(&plan);
-      return Ok(Made::Conflicts(Review { fingerprint: plan.fingerprint, files: conflicts, saved, images, parts }));
+      self.samples = samples;
+      return Ok(Made::Conflicts(Review { fingerprint: plan.fingerprint, files: conflicts, saved, images, parts, assets: chosen }));
     }
     plan.add(items);
-    let made = choices::made(&conflicts, &images, &parts, picks);
+    plan.add(sounds);
+    let made = choices::made(&conflicts, &images, &parts, &chosen, picks);
 
     remove_dir(&p.new)?;
     let mark = Marker {
@@ -488,10 +539,11 @@ impl Builder {
     Ok(Made::Built(Built {
       skins: sources.len(),
       files: plan.files.len(),
-      overlapped: plan.overlapped + same + unmerged.iter().map(|u| u.files.len()).sum::<usize>(),
+      overlapped: plan.overlapped.difference(&handled).count() + same + unmerged.iter().map(|u| u.files.len()).sum::<usize>(),
       merged,
       conflicts: conflicts.iter().map(|c| c.cells.len()).sum::<usize>() + parts.len(),
       images: images.len(),
+      assets: chosen.len(),
       unmerged,
       millis: started.elapsed().as_millis() as u64,
       new_name,
@@ -503,6 +555,41 @@ impl Builder {
   pub fn image(&self, file: &str, skin: &str) -> Result<Vec<u8>> {
     let Some(path) = self.previews.get(&(file.into(), skin.into())) else { return err("이미지를 찾을 수 없습니다") };
     Ok(sprite::decode(&fs::read(path).at("스킨 파일 읽기", path)?).unwrap_or_default())
+  }
+
+  /// 직접 지정한 룬 소리와 글꼴을 바꾼다
+  pub fn add_sound(&mut self, path: &Path, from: u32, to: u32) -> Result<()> {
+    self.custom.add_sound(path, from, to)
+  }
+
+  pub fn place_sound(&mut self, id: &str, from: u32, to: u32) -> Result<()> {
+    self.custom.place_sound(id, from, to)
+  }
+
+  pub fn remove_sound(&mut self, id: &str) -> Result<()> {
+    self.custom.remove_sound(id)
+  }
+
+  /// None 이면 뺀다
+  pub fn set_font(&mut self, path: Option<&Path>) -> Result<()> {
+    self.custom.set_font(path)
+  }
+
+  pub fn set_font_targets(&mut self, targets: Vec<String>) -> Result<()> {
+    self.custom.set_font_targets(targets)
+  }
+
+  pub fn custom_sound(&self, id: &str) -> Result<Vec<u8>> {
+    sample(self.custom.sound(id))
+  }
+
+  pub fn custom_font(&self) -> Result<Vec<u8>> {
+    sample(self.custom.font())
+  }
+
+  /// 마지막으로 돌려준 충돌의 소리나 글꼴 파일. 게임에 원래 있는 소리면 파일이 없다
+  pub fn asset(&self, file: &str, id: &str) -> Result<Vec<u8>> {
+    sample(self.samples.get(&(file.into(), id.into())).cloned())
   }
 
   /// 충돌 없이 합쳐지는 문구들
@@ -518,14 +605,15 @@ impl Builder {
 
   fn plan(&self, sources: &[Source], game: &Game) -> Result<(Plan, Merger)> {
     let original = self.original(game);
-    let plan = Plan::new(sources, original)?;
+    let custom = self.custom.mark();
+    let plan = Plan::new(sources, original, &custom)?;
     if plan.merges().next().is_none() {
       return Ok((plan, Merger::default()));
     }
     let merger = Merger::new(original.and_then(|v| self.originals.open(v).ok()));
     if original.is_some() && !merger.ready() {
       // 원본이 깨져 있으면 없는 것과 같다. 원본을 다시 준비한 뒤에는 모드를 다시 만들어야 한다고 알린다
-      return Ok((Plan::new(sources, None)?, merger));
+      return Ok((Plan::new(sources, None, &custom)?, merger));
     }
     Ok((plan, merger))
   }
@@ -547,6 +635,11 @@ impl Builder {
     p.swap_in(&p.previous)?;
     if p.aside.exists() { p.keep_aside() } else { Ok(()) }
   }
+}
+
+fn sample(path: Option<PathBuf>) -> Result<Vec<u8>> {
+  let Some(path) = path else { return err("파일을 찾을 수 없습니다") };
+  fs::read(&path).at("소리나 글꼴 파일 읽기", &path)
 }
 
 /// 합친 파일들의 결과를 모은 것
@@ -681,6 +774,7 @@ fn write_mod(
 fn write_item(f: &Item, to: &Path, ready: &HashMap<String, Vec<u8>>) -> Result<()> {
   match &f.from {
     From::Copy(from) => unchanged(f, fs::copy(from, to).at("스킨 복사", from)?),
+    From::Made(bytes) => fs::write(to, bytes).at("모드 파일 쓰기", to),
     From::Merge(_) => fs::write(to, &ready[&f.rel]).at("모드 파일 쓰기", to),
   }
 }
