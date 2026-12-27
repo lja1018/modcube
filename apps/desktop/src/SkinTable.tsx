@@ -2,9 +2,10 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { Skin } from './backend.ts';
 import { dropIndex } from './order.ts';
 
-export type Action = 'rename' | 'describe' | 'folder' | 'delete' | 'picture' | 'setPicture' | 'overlaps';
+export type Action = 'rename' | 'describe' | 'folder' | 'delete' | 'picture' | 'setPicture' | 'overlaps' | 'contents';
 
 const MENU: [Action, string][] = [
+  ['contents', '내용'],
   ['rename', '이름 수정'],
   ['describe', '설명 수정'],
   ['setPicture', '예시 그림 추가'],
@@ -150,7 +151,12 @@ export function SkinTable({ skins, onEnable, onMove, onAction }: {
                 )}
               </td>
               <td className="c-state">
-                {s.files === 0 && <span className="err">파일 없음</span>}
+                {s.files === 0 && !s.trimmed && <span className="err">파일 없음</span>}
+                {s.trimmed && (
+                  <button type="button" className="link" onClick={() => onAction('contents', s)}>
+                    일부 제외
+                  </button>
+                )}
                 {s.overlaps.length > 0 && (
                   <button type="button" className="link" onClick={() => onAction('overlaps', s)}>
                     {s.overlaps.length}개와 겹침

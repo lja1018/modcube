@@ -2,7 +2,7 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { open } from '@tauri-apps/plugin-dialog';
-import type { Backend } from './backend.ts';
+import type { Backend, Picture } from './backend.ts';
 
 const FILTERS = {
   archive: [{ name: 'zip, mpq 파일', extensions: ['zip', 'mpq'] }],
@@ -10,6 +10,13 @@ const FILTERS = {
   sound: [{ name: 'flac 소리', extensions: ['flac'] }],
   font: [{ name: 'ttf 글꼴', extensions: ['ttf'] }],
 };
+
+/** 앞의 12바이트에 너비, 높이, 장수가 있다. 비었으면 읽지 못한 그림이다 */
+function pictureOf(got: ArrayBuffer): Picture | null {
+  if (got.byteLength === 0) return null;
+  const [width, height, frames] = new Uint32Array(got, 0, 3) as unknown as [number, number, number];
+  return { width, height, frames, pixels: new Uint8ClampedArray(got, 12) };
+}
 
 export const tauriBackend: Backend = {
   list: () => invoke('list_skins'),
@@ -21,6 +28,10 @@ export const tauriBackend: Backend = {
   setPicture: (name, path) => invoke('set_skin_picture', { name, path }),
   remove: (name) => invoke('delete_skin', { name }),
   openFolder: (name) => invoke('open_skin_folder', { name }),
+  contents: (name) => invoke('skin_contents', { name }),
+  exclude: (name, parts, out) => invoke('exclude_parts', { name, parts, out }),
+  partImage: async (name, part) => pictureOf(await invoke<ArrayBuffer>('part_image', { name, part })),
+  partSound: async (name, part) => new Blob([await invoke<ArrayBuffer>('part_sound', { name, part })], { type: 'audio/flac' }),
   inspect: (path) => invoke('inspect_import', { path }),
   commit: (id, choices) => invoke('commit_import', { id, choices }),
   cancel: (id) => invoke('cancel_import', { id }),
@@ -31,12 +42,7 @@ export const tauriBackend: Backend = {
   build: (replaceForeign, picks, onProgress) =>
     invoke('build_mod', { replaceForeign, picks, progress: new Channel<[number, number]>(([done, total]) => onProgress(done, total)) }),
   settled: () => invoke('settled_words'),
-  async image(file, skin) {
-    const got = await invoke<ArrayBuffer>('conflict_image', { file, skin });
-    if (got.byteLength === 0) return null;
-    const [width, height, frames] = new Uint32Array(got, 0, 3) as unknown as [number, number, number];
-    return { width, height, frames, pixels: new Uint8ClampedArray(got, 12) };
-  },
+  image: async (file, skin) => pictureOf(await invoke<ArrayBuffer>('conflict_image', { file, skin })),
   cancelBuild: () => invoke('cancel_build'),
   restoreMod: () => invoke('restore_mod'),
   prepareOriginals: () => invoke('prepare_originals'),

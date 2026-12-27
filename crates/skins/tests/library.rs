@@ -346,3 +346,31 @@ fn finds_places_for_real_skins() {
   println!("하나 {one} 여럿 {many} 없음 {none} 틀림 {}", wrong.len());
   assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+#[test]
+fn leaves_out_the_excluded_parts_only() {
+  let mut b = setup();
+  let src = b.dir.path().join("src/가");
+  for f in ["hd/a.json", "hd/B.json", "hd/r.sprite", "hd/r.lowend.sprite"] {
+    put(&src, f, "1");
+  }
+  b.add("가", "hd/z");
+  b.add("나", "hd/b.json");
+  let files = |lib: &Library| lib.sources().unwrap()[0].files.clone();
+  assert_eq!(b.lib.list().unwrap()[0].overlaps.len(), 1);
+  b.lib.exclude("가", vec!["hd/b.json".into(), "hd/r.sprite".into()], true).unwrap();
+  let s = &b.lib.list().unwrap()[0];
+  assert_eq!((s.files, s.trimmed, s.overlaps.len()), (2, true, 0));
+  assert_eq!(files(&b.lib), ["hd/a.json", "hd/z"], "저해상도 그림도 함께 빠진다");
+  assert_eq!(b.lib.whole("가").unwrap().files.len(), 5);
+
+  // 이름을 바꾸거나 새 버전으로 바꾸거나 앱을 껐다 켜도 남는다
+  b.lib.rename("가", "다").unwrap();
+  put(&src, "hd/new", "1");
+  let i = b.lib.inspect(&src, &Vec::new).unwrap();
+  b.lib.import(i.id, &[Choice { index: 0, name: "다".into(), replace: true, places: Vec::new() }]).unwrap();
+  let mut lib = open(&b.dir.path().join("lib"), &b.trashed);
+  assert_eq!(files(&lib), ["hd/a.json", "hd/new", "hd/z"]);
+  lib.exclude("다", vec!["hd/b.json".into(), "hd/r.sprite".into()], false).unwrap();
+  assert_eq!((files(&lib).len(), lib.list().unwrap()[0].trimmed), (6, false));
+}

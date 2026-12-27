@@ -103,12 +103,12 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
         {game ? (
           <span className="path" title={game.path}>
             {game.path}
-            {game.version && <span className="muted"> · 게임 버전 {game.version}</span>}
+            {game.version && <span className="muted"> · {game.version}</span>}
           </span>
         ) : (
           <span className="warn">디아블로 2 레저렉션 폴더를 선택해 주세요</span>
         )}
-        <button type="button" className="push" disabled={busy} onClick={() => void chooseGame()}>
+        <button type="button" className="push" aria-label="게임 폴더 선택" disabled={busy} onClick={() => void chooseGame()}>
           {game ? '변경' : '선택'}
         </button>
       </div>

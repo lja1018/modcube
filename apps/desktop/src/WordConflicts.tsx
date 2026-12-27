@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { Cells } from './backend.ts';
-import { chooseAll, colored, filterRows, optionsOf, pairsOf, resultOf, rowsOf, sameSlots, skinsOf, type Choices, type Filter, type Row } from './conflicts.ts';
+import { chooseAll, filterRows, optionsOf, pairsOf, resultOf, rowsOf, sameSlots, skinsOf, type Choices, type Filter, type Row } from './conflicts.ts';
+import { GameText } from './preview.tsx';
 
 /** 한 줄의 높이. `styles.css` 의 `.conflicts td` 와 같아야 한다 */
 const HEIGHT = 56;
@@ -16,11 +17,6 @@ const LANGS: Record<string, string> = {
 const langName = (lang: string) => LANGS[lang] ?? lang;
 const fileName = (file: string) => file.replace(/^local\/lng\//i, '').replace(/^strings\//i, '');
 const distinct = (all: string[]) => [...new Set(all)];
-
-function GameText({ text }: { text: string }) {
-  if (!text) return <span className="muted">(빈 글자)</span>;
-  return colored(text).map((p, n) => <span key={n} style={{ color: p.color }}>{p.text}</span>);
-}
 
 /** 스킨끼리 충돌한 문구를 보고, 어느 스킨 것을 쓸지 고른다 */
 export function WordConflicts({ conflicts, order, history, setHistory, active, busy, loadSettled }: {

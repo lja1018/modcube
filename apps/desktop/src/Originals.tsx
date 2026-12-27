@@ -44,13 +44,13 @@ export function OriginalsLine({ state }: { state: OriginalsState }) {
   const now = info?.kept.find((k) => k.version === info.current);
   return (
     <div className="line">
-      <span className="label" />
+      <span className="label">게임 원본</span>
       {!info ? (
         <span className="muted" role="status">읽는 중…</span>
       ) : (
         <button type="button" className={now ? 'link quiet' : 'link warn'} onClick={() => setOpen(true)}>
           {now
-            ? `비교용 게임 원본: ${now.version} 준비 완료 (${size(now.bytes)})`
+            ? `${now.version} · ${size(now.bytes)}`
             : info.error
               ? '읽지 못함 (이유 보기)'
               : '없음'}

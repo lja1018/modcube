@@ -166,7 +166,7 @@ impl<T> Options<T> {
 pub(crate) fn look<'m>(sources: &[Source], store: &Store, game: &dyn Fn() -> &'m Merger, picks: Option<&HashMap<String, IdPick>>) -> Result<Assets> {
   let layer = |s: &Source| Layer {
     name: s.name.clone(),
-    files: s.files.iter().map(|rel| (key(rel), rel)).filter(|(k, _)| relevant(k)).map(|(k, rel)| (k, s.dir.join(rel))).collect(),
+    files: s.files.iter().map(|rel| (key(rel), rel)).filter(|(k, _)| relevant(k)).map(|(k, rel)| (k, s.path(rel))).collect(),
   };
   let layers: Vec<Layer> = sources.iter().map(layer).filter(|l| !l.files.is_empty()).collect();
   let mut out = Assets::default();
@@ -334,6 +334,25 @@ fn fonts<'m>(layers: &[Layer], store: &Store, game: &dyn Fn() -> &'m Merger, pic
     }
   }
   Ok(())
+}
+
+/// 이 스킨이 룬마다 따로 붙인 소리. (룬, 스킨에 든 파일들). 고해상도 소리가 앞이고, 게임의 소리를 쓰면 비어 있다
+pub(crate) fn own_sounds(s: &Source) -> Result<Vec<(u32, Vec<PathBuf>)>> {
+  let files: HashMap<String, PathBuf> = s.files.iter().map(|rel| (key(rel), s.path(rel))).filter(|(k, _)| relevant(k)).collect();
+  let table = |name: &str, by: &str| files.get(&format!("{EXCEL}{name}")).map_or(Ok(None), |p| read_table(p, by));
+  let (misc, sounds) = (table("misc.txt", "code")?, table("sounds.txt", "sound")?);
+  let tables = Tables { misc: misc.as_ref(), sounds: sounds.as_ref() };
+  let voices = (1..=RUNES).map(|rune| (rune, voice(&tables, &|k| files.get(k).cloned(), rune)));
+  Ok(voices.filter(|(_, v)| v.drop != DEFAULT).map(|(rune, v)| (rune, v.high.and_then(|p| p.path).into_iter().chain(v.low.path).collect())).collect())
+}
+
+/// `misc` 표에서 이 룬들의 소리를 게임이 모든 룬에 쓰는 소리로 되돌린다. 읽지 못하는 표면 None
+pub(crate) fn quiet(misc: &[u8], runes: &[u32]) -> Option<Vec<u8>> {
+  let mut table = Table::parse(misc, "code")?;
+  for rune in runes {
+    table.set(&code(*rune), "dropsound", DEFAULT);
+  }
+  Some(table.bytes())
 }
 
 fn copy(rel: String, path: &Path) -> Result<Item> {

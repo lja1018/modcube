@@ -1,4 +1,4 @@
-use modcube_merge::{Broken, Cell, Merged, Picks, is_strings, settled, strings};
+use modcube_merge::{Broken, Cell, Merged, Picks, is_strings, settled, strings, without};
 use serde_json::Value;
 
 const BASE: &str = "\u{feff}[\r\n  {\r\n    \"id\": 1,\r\n    \"Key\": \"sword\",\r\n    \"enUS\": \"Sword\",\r\n    \"koKR\": \"검\"\r\n  }, // 메모\r\n  {\r\n    \"id\": 2,\r\n    \"Key\": \"rune\",\r\n    \"enUS\": \"\\uE01DRune\",\r\n    \"koKR\": \"룬\"\r\n  }\r\n]\r\n";
@@ -139,4 +139,23 @@ fn lists_what_was_merged_without_a_conflict() {
   let cells = settled(Some(BASE.as_bytes()), &[a.as_bytes(), b.as_bytes()]).unwrap();
   let cell = |field: &str, original: &str, values| Cell { key: "sword".into(), field: field.into(), original: Some(original.into()), values };
   assert_eq!(cells, [cell("enUS", "Sword", vec![None, Some("Blade".into())]), cell("koKR", "검", vec![Some("칼".into()), None])]);
+}
+
+#[test]
+fn takes_entries_back_to_the_original() {
+  let own = |id: u32, key: &str| format!("{{\"id\":{id},\"Key\":\"{key}\",\"koKR\":\"새 {key}\"}}");
+  let sword = r#"{"id":1,"Key":"sword","enUS":"Blade","koKR":"칼"}"#;
+  let rune = r#"{"id":2,"Key":"rune","koKR":"룬!"}"#;
+  let skin = file(&[&own(7, "x"), sword, &own(8, "y"), rune, &own(9, "z"), &own(10, "w")]);
+  let back = |keys: &[&str]| {
+    let bytes = without(Some(BASE.as_bytes()), skin.as_bytes(), &keys.iter().copied().collect()).unwrap();
+    String::from_utf8(bytes).unwrap()
+  };
+  assert_eq!(back(&[]), skin);
+  assert_eq!(back(&["sword"]), skin.replace("Blade", "Sword").replace("칼", "검"));
+  assert_eq!(back(&["x", "y"]), file(&[sword, rune, &own(9, "z"), &own(10, "w")]));
+  assert_eq!(back(&["y", "z", "w"]), file(&[&own(7, "x"), sword, rune]));
+  assert_eq!(back(&["z"]), file(&[&own(7, "x"), sword, &own(8, "y"), rune, &own(10, "w")]));
+  let only = file(&[&own(7, "x"), &own(8, "y")]);
+  assert_eq!(without(None, only.as_bytes(), &["x", "y"].into()).unwrap(), b"[]");
 }

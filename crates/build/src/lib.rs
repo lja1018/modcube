@@ -8,14 +8,17 @@
 
 mod assets;
 mod choices;
+mod contents;
 mod custom;
 mod images;
 mod merging;
 mod plan;
 mod sprite;
 mod table;
+mod trim;
 
 pub use choices::{Saved, SavedPick};
+pub use contents::{Contents, Group, Part as SkinPart, PartKind as SkinPartKind, Word};
 pub use custom::{Custom, CustomFont, CustomSound, Hangul};
 pub use modcube_game::Game;
 
@@ -25,7 +28,7 @@ use custom::Store;
 use merging::{Merger, Outcome};
 use modcube_game::Originals;
 use modcube_merge::{Cell, Part, PartKind};
-use modcube_skins::{Error, IoContext, Library, Result, Source, err, key};
+use modcube_skins::{Error, IoContext, Library, Result, Source, err, key, part_of};
 use plan::{From, Item, Plan};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -426,7 +429,9 @@ impl Builder {
 
   pub fn status(&self, lib: &Library) -> Result<Status> {
     let game = self.game().ok();
-    let plan = Plan::new(&lib.sources()?, game.as_ref().and_then(|g| self.original(g)), &self.custom.mark())?;
+    // 원본이 없어 문구를 빼지 못해도 상태는 보여 준다. 만들 때 알린다
+    let sources = self.sources(lib, game.as_ref(), false)?;
+    let plan = Plan::new(&sources, game.as_ref().and_then(|g| self.original(g)), &self.custom.mark())?;
     let (mut state, mut can_restore) = (State::None, false);
     if let Some(g) = &game {
       let p = Places::new(&g.path, &self.settings.name);
@@ -458,7 +463,7 @@ impl Builder {
   ) -> Result<Made> {
     let started = Instant::now();
     let game = self.game()?;
-    let sources = lib.sources()?;
+    let sources = self.sources(lib, Some(&game), true)?;
     if sources.is_empty() {
       return err("켜져 있는 스킨이 없습니다. 모드에 넣을 스킨을 켜 주세요");
     }
@@ -594,13 +599,50 @@ impl Builder {
 
   /// 충돌 없이 합쳐지는 문구들
   pub fn settled(&self, lib: &Library) -> Result<Vec<Cells>> {
-    let (plan, merger) = self.plan(&lib.sources()?, &self.game()?)?;
+    let game = self.game()?;
+    let (plan, merger) = self.plan(&self.sources(lib, Some(&game), true)?, &game)?;
     let mut all = Vec::new();
     let items: Vec<_> = plan.merges().filter(|(f, _)| modcube_merge::is_strings(&key(&f.rel))).collect();
     each(&items, &AtomicBool::new(false), |(f, parts)| Ok(cells(f, parts, merger.settled(&f.rel, parts)?)), |c| all.push(c))?;
     all.retain(|c| !c.cells.is_empty());
     all.sort_unstable_by(|a, b| a.file.cmp(&b.file));
     Ok(all)
+  }
+
+  /// 켜진 스킨들. 파일 안의 일부를 뺐으면 뺀 파일을 만들어 대신 쓴다. `must` 면 빼지 못했을 때 멈춘다
+  fn sources(&self, lib: &Library, game: Option<&Game>, must: bool) -> Result<Vec<Source>> {
+    let mut sources = lib.sources()?;
+    let version = game.and_then(|g| self.original(g));
+    trim::apply(&mut sources, &self.file.with_file_name("trimmed"), version, &|| self.pack(version), must)?;
+    Ok(sources)
+  }
+
+  fn pack(&self, version: Option<&str>) -> Merger {
+    Merger::new(version.and_then(|v| self.originals.open(v).ok()))
+  }
+
+  /// 스킨 하나가 바꾸는 부분을 종류별로
+  pub fn contents(&self, lib: &Library, skin: &str) -> Result<Contents> {
+    let game = self.game().ok();
+    contents::look(&lib.whole(skin)?, &self.pack(game.as_ref().and_then(|g| self.original(g))))
+  }
+
+  /// `contents` 의 그림. 모양은 `image` 와 같다
+  pub fn part_image(&self, lib: &Library, skin: &str, part: &str) -> Result<Vec<u8>> {
+    let s = lib.whole(skin)?;
+    // 고해상도 파일이 있으면 그것을 보인다
+    let Some(rel) = s.files.iter().filter(|f| part_of(f) == part).min_by_key(|f| key(f) != part) else { return err("이미지를 찾을 수 없습니다") };
+    let path = s.path(rel);
+    Ok(sprite::decode(&fs::read(&path).at("스킨 파일 읽기", &path)?).unwrap_or_default())
+  }
+
+  /// `contents` 의 소리
+  pub fn part_sound(&self, lib: &Library, skin: &str, part: &str) -> Result<Vec<u8>> {
+    let s = lib.whole(skin)?;
+    sample(match contents::rune_of(part) {
+      Some(rune) => assets::own_sounds(&s)?.into_iter().find(|(r, _)| *r == rune).and_then(|(_, paths)| paths.into_iter().next()),
+      None => s.files.iter().find(|f| part_of(f) == part).map(|f| s.path(f)),
+    })
   }
 
   fn plan(&self, sources: &[Source], game: &Game) -> Result<(Plan, Merger)> {

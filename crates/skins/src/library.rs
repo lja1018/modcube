@@ -6,7 +6,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-  collections::{HashMap, HashSet},
+  collections::{BTreeSet, HashMap, HashSet},
   fs, io,
   path::{Path, PathBuf},
 };
@@ -32,6 +32,8 @@ pub struct Skin {
   pub files: usize,
   /// 켜진 스킨끼리 같은 파일을 가진 경우
   pub overlaps: Vec<Overlap>,
+  /// 일부를 빼고 쓰는지
+  pub trimmed: bool,
 }
 
 /// 모드에 들어갈 스킨 하나
@@ -40,6 +42,42 @@ pub struct Source {
   pub dir: PathBuf,
   /// `dir` 아래의 게임 파일. `/` 로 이은 상대 경로
   pub files: Vec<String>,
+  /// 뺀 부분. 파일은 `part_of` 의 값, 문구와 룬 소리는 `:` 이 든 이름이다
+  pub excluded: BTreeSet<String>,
+  /// 문구나 룬 소리 일부를 빼서 스킨의 파일 대신 쓸 파일. `files` 의 값으로 찾는다
+  pub swapped: HashMap<String, PathBuf>,
+}
+
+impl Source {
+  pub fn path(&self, rel: &str) -> PathBuf {
+    self.swapped.get(rel).cloned().unwrap_or_else(|| self.dir.join(rel))
+  }
+
+  /// 파일 안의 일부만 뺀 것들
+  pub fn inner(&self) -> impl Iterator<Item = &str> {
+    self.excluded.iter().filter(|p| is_inner(p)).map(String::as_str)
+  }
+
+  fn drop_excluded(&mut self) {
+    self.files.retain(|f| !self.excluded.contains(&part_of(f)));
+  }
+}
+
+/// 파일 이름에는 `:` 을 쓸 수 없어 겹치지 않는다
+fn is_inner(part: &str) -> bool {
+  part.contains(':')
+}
+
+/// 뺄 때 이 파일이 속한 단위. 저해상도 그림은 고해상도 그림과, 멀리서 볼 때의 모델(`_lod1` 부터)은 가까이서 볼 때의 모델(`_lod0`)과 함께 다룬다
+pub fn part_of(rel: &str) -> String {
+  let k = name::key(rel);
+  if let Some(n) = k.strip_suffix(".lowend.sprite") {
+    return format!("{n}.sprite");
+  }
+  match k.strip_suffix(".model").and_then(|n| n.rsplit_once("_lod")) {
+    Some((n, level)) if !level.is_empty() && level.bytes().all(|b| b.is_ascii_digit()) => format!("{n}_lod0.model"),
+    _ => k,
+  }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -73,6 +111,15 @@ pub struct Choice {
 struct Item {
   name: String,
   enabled: bool,
+  /// 이 스킨에서 뺀 부분. 스킨을 새 버전으로 바꿔도 남는다
+  #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+  excluded: BTreeSet<String>,
+}
+
+impl Item {
+  fn new(name: String) -> Self {
+    Item { name, enabled: true, excluded: BTreeSet::new() }
+  }
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -208,7 +255,7 @@ impl Library {
     }
     for d in dirs {
       if seen.insert(name::key(&d)) {
-        next.push(Item { name: d, enabled: true });
+        next.push(Item::new(d));
       }
     }
     self.update(|items| *items = next)
@@ -230,7 +277,9 @@ impl Library {
     let mut sets: Vec<HashSet<String>> = Vec::new();
     for i in &self.items {
       let dir = self.skins().join(&i.name);
-      let files = scan::game_files(&dir)?;
+      let Source { mut files, excluded, .. } = self.source(i)?;
+      let all = files.len();
+      files.retain(|f| !excluded.contains(&part_of(f)));
       out.push(Skin {
         name: i.name.clone(),
         enabled: i.enabled,
@@ -238,6 +287,7 @@ impl Library {
         has_image: scan::image_in(&dir).is_some(),
         files: files.len(),
         overlaps: Vec::new(),
+        trimmed: files.len() < all || excluded.iter().any(|p| is_inner(p)),
       });
       sets.push(files.iter().map(|f| name::key(f)).collect());
     }
@@ -259,10 +309,34 @@ impl Library {
   pub fn sources(&self) -> Result<Vec<Source>> {
     let on = self.items.iter().filter(|i| i.enabled);
     on.map(|i| {
-      let dir = self.skins().join(&i.name);
-      Ok(Source { name: i.name.clone(), files: scan::game_files(&dir)?, dir })
+      let mut s = self.source(i)?;
+      s.drop_excluded();
+      Ok(s)
     })
     .collect()
+  }
+
+  fn source(&self, i: &Item) -> Result<Source> {
+    let dir = self.skins().join(&i.name);
+    Ok(Source { name: i.name.clone(), files: scan::game_files(&dir)?, dir, excluded: i.excluded.clone(), swapped: HashMap::new() })
+  }
+
+  /// 스킨 하나를 뺀 파일까지 모두
+  pub fn whole(&self, skin: &str) -> Result<Source> {
+    self.source(&self.items[self.index(skin)?])
+  }
+
+  /// 스킨의 일부를 빼거나(`out`) 다시 넣는다. 스킨 파일은 그대로 둔다
+  pub fn exclude(&mut self, skin: &str, parts: Vec<String>, out: bool) -> Result<()> {
+    let i = self.index(skin)?;
+    self.update(|items| {
+      let all = &mut items[i].excluded;
+      if out {
+        all.extend(parts);
+      } else {
+        all.retain(|p| !parts.contains(p));
+      }
+    })
   }
 
   pub fn set_enabled(&mut self, skin: &str, enabled: bool) -> Result<()> {
@@ -434,7 +508,7 @@ impl Library {
         None => {
           let home = self.skins().join(&new);
           fs::rename(&tmp, &home).at("스킨 넣기", &home)?;
-          let item = Item { name: new.clone(), enabled: true };
+          let item = Item::new(new.clone());
           self.update(|items| items.push(item))?;
           done.push(new);
         }

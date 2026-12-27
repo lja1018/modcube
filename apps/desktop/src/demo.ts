@@ -1,12 +1,13 @@
-import type { AssetConflict, Backend, Candidate, Cells, Custom, ImageConflict, ModStatus, Originals, PartConflict, Picture, Review, Skin } from './backend.ts';
-import { soundOf } from './runes.ts';
+import type { AssetConflict, Backend, Candidate, Cells, Contents, Custom, ImageConflict, ModStatus, Originals, Part, PartConflict, Picture, Review, Skin } from './backend.ts';
+import { runeName, soundOf } from './runes.ts';
 
 /** 브라우저에서 화면만 볼 때 쓰는 가짜 보관함. 개발 서버에서만 불러온다 */
 const skin = (name: string, enabled: boolean, description: string, files: number, hasImage = false): Skin => ({
-  name, enabled, description, files, hasImage, overlaps: [],
+  name, enabled, description, files, hasImage, overlaps: [], trimmed: false,
 });
 
 let skins: Skin[] = [
+  skin('여러 가지 바꾸기', true, '룬, 상자, 나무, 문구를 한꺼번에 바꿉니다', 523),
   skin('아이템 빛기둥', true, '떨어진 아이템에 빛기둥을 세웁니다', 12, true),
   skin('아이템 이름 색칠', true, '아이템 이름에 색을 넣습니다', 4),
   skin('아주 긴 이름을 가진 스킨이 표에서 어떻게 보이는지 확인하는 예시 (부적, 보석, 키, 룬)', false, '설명도 아주 길어서 한 줄에 다 들어가지 않는 경우를 확인합니다. 줄임표로 잘리고 마우스를 올리면 전체가 보여야 합니다', 625),
@@ -74,7 +75,7 @@ const recall = <T>(from: Map<string, T>, id: string, place: string, offered: (ol
 const wordPlace = (file: string, c: Cells['cells'][number]) => JSON.stringify([file, c.key, c.field]);
 const partPlace = (p: PartConflict) => JSON.stringify([p.file, p.item, p.field]);
 const offers = (options: { id: string }[]) => (old: { id: string | null } | null) => old !== null && old.id !== 'both' && options.some((o) => o.id === old.id);
-const chosen = () => mod.name + JSON.stringify(skins.filter((s) => s.enabled).map((s) => s.name)) + JSON.stringify(custom);
+const chosen = () => mod.name + JSON.stringify(skins.filter((s) => s.enabled).map((s) => [s.name, [...(outOf.get(s.files) ?? [])]])) + JSON.stringify(custom);
 
 /** 문구를 바꾸는 가짜 스킨. 이름과 순서는 화면에서 바뀌므로 파일 수로 알아본다 */
 type Kind = 'color' | 'english' | 'short' | 'star' | 'effect' | 'old';
@@ -244,6 +245,41 @@ const beep = (id: string): Blob => {
 /** 글꼴 파일을 저장소에 넣지 않으려고 컴퓨터에 있는 것을 쓴다 */
 const face = (id: string) => (id === 'skin' ? 'local("AppleMyungjo"), local("Batang")' : 'local("Apple SD Gothic Neo Bold"), local("AppleSDGothicNeo-Bold"), local("Malgun Gothic Bold")');
 
+/** 스킨에서 뺀 것. 이름은 화면에서 바뀌므로 파일 수로 기억한다 */
+const outOf = new Map<number, Set<string>>();
+
+/** 그림, 소리, 문구, 파일 이름만 보이는 것, 게임에 없던 것, 줄이 아주 많은 것이 모두 나온다 */
+const contents = (s: Skin): Contents => {
+  const part = (kind: Part['kind'], id: string, name: string, more: Partial<Part> = {}): Part => ({ id, name, kind, word: null, added: false, out: outOf.get(s.files)?.has(id) ?? false, ...more });
+  const files = (folder: string, names: string[], count: number, added = false) => names.flatMap((n) => Array.from({ length: count }, (_, i) => part('file', `${folder}/${n}_${i + 1}`, `${n}_${i + 1}`, { added })));
+  const runes = RUNES.map((r, n) => part('image', `hd/global/ui/items/misc/rune/${r}_rune.sprite`, runeName(n + 1)));
+  const needsOriginal = !kept.some((k) => k.version === '3.4.95032');
+  if (PAINTS.has(s.files) && s.files < 23) return { groups: [{ name: '룬 아이콘', parts: runes }], needsOriginal: false };
+  if (s.files !== 523) return { groups: s.files ? [{ name: '그 밖의 파일', parts: files('hd/etc', ['file'], s.files) }] : [], needsOriginal: false };
+  const word = (key: string, original: string | null, text: string) => part('word', `word/${key}`, key, { word: { original, text }, added: original === null });
+  const words = needsOriginal
+    ? [part('file', 'local/lng/strings/item-names.json', 'item-names'), part('file', 'local/lng/strings/ui.json', 'ui')]
+    : [
+        word('hp1', '치유 물약', 'ÿc1HP'), word('mp1', '마나 물약', 'ÿc3MP'), word('tsc', '귀환 두루마리', 'ÿc8귀환'), word('RuneHelp', null, '룬을 홈에 끼우면\n무기가 강해집니다'),
+        ...RUNES.map((r, n) => word(r, `${runeName(n + 1).split(' ')[1]} 룬`, `ÿc8★ ${runeName(n + 1)} 룬`)),
+        ...Array.from({ length: 3000 }, (_, n) => word(`gem${n + 1}`, `보석 ${n + 1}`, `ÿc2보석 ${n + 1}`)),
+      ];
+  return {
+    needsOriginal,
+    groups: [
+      { name: '룬 아이콘', parts: runes },
+      { name: '룬 소리', parts: RUNES.map((_, n) => part('sound', `rune${n + 1}`, runeName(n + 1))) },
+      { name: '화면 그림', parts: [...BUTTONS, 'unknown'].map((b) => part('image', `hd/global/ui/panel/buttons/${b}.sprite`, b)) },
+      { name: '문구', parts: words },
+      { name: '화면 배치', parts: files('global/ui/layouts', ['characterpanelhd', 'hudpanelhd'], 1) },
+      { name: '상자', parts: files('hd/objects/chests', ['wood_chest', 'large_chest', 'jungle_chest'], 8) },
+      { name: '1막 나무', parts: files('hd/env/foliage/act1', ['act1_trees_elm', 'act1_trees_maple'], 12) },
+      { name: '이펙트', parts: files('hd/vfx/particles', ['light_pillar'], 6, true) },
+      { name: 'hd/roomtiles', parts: files('hd/roomtiles', ['act_1_cave_down'], 5) },
+    ],
+  };
+};
+
 const imports = new Map<number, Candidate[]>();
 let nextId = 1;
 
@@ -256,6 +292,7 @@ export const demoBackend: Backend = {
       + new Set(parts.filter((p) => [a, b].every((s) => p.options.some((o) => o.skins.includes(s)))).map((p) => p.file)).size;
     return skins.map((s) => ({
       ...s,
+      trimmed: (outOf.get(s.files)?.size ?? 0) > 0,
       overlaps: skins.filter((o) => o !== s).map((o) => ({ name: o.name, files: on.includes(s) && on.includes(o) ? 2 : shared(s.name, o.name) })).filter((o) => o.files > 0),
     }));
   },
@@ -279,6 +316,15 @@ export const demoBackend: Backend = {
     skins = skins.toSpliced(at(name), 1);
   },
   openFolder: async () => {},
+  contents: async (name) => contents(skins[at(name)]!),
+  async exclude(name, parts, out) {
+    const { files } = skins[at(name)]!;
+    const all = new Set(outOf.get(files));
+    for (const p of parts) out ? all.add(p) : all.delete(p);
+    outOf.set(files, all);
+  },
+  partImage: async (name, part) => paint(part, PAINTS.has(skins[at(name)]!.files) ? skins[at(name)]!.files : 20),
+  partSound: async (_, part) => beep(String(220 + (Number(part.replace(/\D/g, '')) || 1) * 20)),
   async inspect(path) {
     if (path.endsWith('.rar')) throw 'rar·7z 는 불러올 수 없습니다';
     const flat = path.includes('파일만');

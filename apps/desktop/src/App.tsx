@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Backend, Choice, Inspection, ModStatus, Skin } from './backend.ts';
 import { BuildPanel } from './BuildPanel.tsx';
+import { ContentsDialog } from './ContentsDialog.tsx';
 import { DeleteDialog, OverlapDialog, PictureDialog, TextDialog } from './dialogs.tsx';
 import { GameNeededDialog } from './GameNeededDialog.tsx';
 import { ImportDialog } from './ImportDialog.tsx';
@@ -257,6 +258,7 @@ export function App({ backend }: { backend: Backend }) {
         />
       )}
       {open?.action === 'overlaps' && <OverlapDialog skin={open.skin} onClose={close} />}
+      {open?.action === 'contents' && <ContentsDialog backend={backend} name={open.skin.name} run={run} onClose={close} />}
       {open?.action === 'picture' && (
         <PictureDialog name={open.skin.name} load={() => backend.picture(open.skin.name)} onChange={() => pickPicture(open.skin)} onClose={close} />
       )}

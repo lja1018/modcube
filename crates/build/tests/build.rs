@@ -718,13 +718,110 @@ fn keeps_its_own_copy_of_the_chosen_files() {
   assert_eq!(kept(), 0);
 }
 
-/// 실제 스킨으로 시간을 잰다. 게임의 `strings` 폴더를 MODCUBE_STRINGS 로, 원본의 `data` 폴더를 MODCUBE_ORIGINALS 로 주면 합치는 시간까지 잰다.
-/// 스킨이 여러 파일이면 PATH 처럼 이어 쓴다. MODCUBE_SOUND 로 flac 을 주면 21번부터의 룬에 지정한다. MODCUBE_KEEP 을 주면 만든 모드를 지우지 않는다:
-/// MODCUBE_REAL=<폴더> cargo test --release -p modcube-build -- --ignored --nocapture
+impl Bench {
+  fn exclude(&mut self, skin: &str, parts: &[&str], out: bool) {
+    self.lib.exclude(skin, parts.iter().map(|p| p.to_string()).collect(), out).unwrap();
+  }
+  /// 종류마다 (id, 이름)
+  fn parts(&self, skin: &str) -> Vec<(String, Vec<(String, String)>)> {
+    let c = self.builder.contents(&self.lib, skin).unwrap();
+    c.groups.into_iter().map(|g| (g.name, g.parts.into_iter().map(|p| (p.id, p.name)).collect())).collect()
+  }
+}
+
+const LEGACY: &str = "local/lng/strings-legacy/ui.json";
+
 #[test]
-#[ignore = "실제 스킨이 필요하다"]
-fn builds_real_skins() {
+fn puts_back_the_original_words_that_were_excluded() {
+  let two = |a: &str, b: &str| format!(r#"[{{"id":1,"Key":"a","koKR":"{a}"}},{{"id":2,"Key":"b","koKR":"{b}"}}]"#);
   let mut b = setup();
+  let skin = two("칼", "룬!").replace("]", r#",{"id":3,"Key":"c","koKR":"새 문구"}]"#);
+  b.add("가", &[(UI, &skin), (LEGACY, &two("칼", "룬")), ("local/lng/strings/own.json", "[]")]);
+  assert!(b.builder.contents(&b.lib, "가").unwrap().needs_original);
+  b.exclude("가", &["word:ui.json:a"], true);
+  assert!(b.make(None).unwrap_err().to_string().contains("게임 원본"));
+  assert_eq!(b.state(), State::None, "원본이 없어도 상태는 볼 수 있다");
+
+  put_originals(&b, &[(UI, Some(two("검", "룬").as_bytes())), (LEGACY, Some(two("검", "룬").as_bytes()))]);
+  let c = b.builder.contents(&b.lib, "가").unwrap();
+  let got: Vec<_> = c.groups[0].parts.iter().map(|p| (p.id.as_str(), p.word.as_ref().map(|w| (w.original.as_deref(), w.text.as_str())), p.added, p.out)).collect();
+  assert_eq!(c.groups.len(), 1);
+  assert_eq!(
+    got,
+    [
+      ("word:ui.json:a", Some((Some("검"), "칼")), false, true),
+      ("word:ui.json:b", Some((Some("룬"), "룬!")), false, false),
+      ("word:ui.json:c", Some((None, "새 문구")), true, false),
+      ("local/lng/strings/own.json", None, true, false),
+    ]
+  );
+  b.build().unwrap();
+  assert_eq!((b.read(UI), b.read(LEGACY)), (skin.replace("칼", "검"), two("검", "룬")));
+  assert_eq!(b.state(), State::Current);
+  // 크기가 같게 바뀌어도 알아본다
+  b.exclude("가", &["word:ui.json:a"], false);
+  assert_eq!(b.state(), State::Stale);
+  b.exclude("가", &["word:ui.json:c"], true);
+  b.build().unwrap();
+  assert_eq!(b.read(UI), two("칼", "룬!"));
+
+  // 뺀 문구는 충돌에 나오지 않는다
+  b.add("나", &[(UI, &two("도", "룬"))]);
+  assert_eq!(b.review().files[0].cells.len(), 1);
+  b.exclude("가", &["word:ui.json:a"], true);
+  assert_eq!(built(b.make(None).unwrap()).conflicts, 0);
+  assert_eq!(b.read(UI), two("도", "룬!"));
+  assert_eq!(fs::read_dir(b.dir.path().join("lib/trimmed")).unwrap().count(), 2, "예전에 만든 파일은 지운다");
+}
+
+#[test]
+fn leaves_out_single_rune_sounds() {
+  let mut b = setup();
+  put_tables(&b);
+  add_rune_skin(&mut b, "가");
+  let parts = b.parts("가");
+  assert_eq!(parts.iter().map(|(g, p)| (g.as_str(), p.len())).collect::<Vec<_>>(), [("룬 소리", 33), ("게임 수치 표", 2)]);
+  assert_eq!(parts[0].1[32], ("rune:33".into(), "33번 조드".into()));
+  assert_eq!(b.builder.part_sound(&b.lib, "가", "rune:33").unwrap(), "fLaC높은".as_bytes());
+  b.build().unwrap();
+  b.exclude("가", &["rune:1", "rune:33"], true);
+  assert_eq!(b.state(), State::Stale);
+  b.build().unwrap();
+  let at = |n| heard(&b, "global/excel/", n).0;
+  assert_eq!([at(1), at(2), at(32), at(33)], ["게임 소리", "fLaC낮은", "fLaC높은", "게임 소리"]);
+  assert_eq!(b.state(), State::Current);
+}
+
+#[test]
+fn sorts_a_skin_into_kinds_and_shows_its_images() {
+  let mut b = setup();
+  put_originals(&b, &[("hd/env/foliage/act1/elm.model", None)]);
+  b.add(
+    "가",
+    &[
+      ("hd/global/ui/items/misc/rune/tir_rune.sprite", "x"),
+      ("hd/global/ui/items/misc/rune/el_rune.sprite", "x"),
+      ("hd/global/ui/items/misc/rune/el_rune.lowend.sprite", "x"),
+      ("hd/env/foliage/act1/Elm.model", "x"),
+      ("hd/env/model/act3/sewer/water_lod0.model", "x"),
+      ("hd/env/model/act3/sewer/water_lod1.model", "x"),
+      ("hd/env/foliage/expansion/pine.model", "x"),
+      ("hd/odd/a/x.json", "{}"),
+      ("hd/odd/b/x.json", "{}"),
+      ("global/sfx/item/drop.flac", "소리"),
+    ],
+  );
+  let short: Vec<_> = b.parts("가").into_iter().map(|(g, p)| (g, p.into_iter().map(|(_, name)| name).collect::<Vec<_>>().join(", "))).collect();
+  let want = [("룬 아이콘", "1번 엘, 3번 티르"), ("소리", "drop"), ("1막 나무·풀", "elm.model"), ("3막 지형: 하수도", "water"), ("5막 나무·풀", "pine.model"), ("hd/odd/a", "x"), ("hd/odd/b", "x")];
+  assert_eq!(short, want.map(|(a, b)| (a.to_string(), b.to_string())));
+  let added: Vec<_> = b.builder.contents(&b.lib, "가").unwrap().groups.into_iter().flat_map(|g| g.parts).filter(|p| !p.added).map(|p| p.id).collect();
+  assert_eq!(added, ["hd/env/foliage/act1/elm.model"]);
+  assert!(b.builder.part_image(&b.lib, "가", "hd/global/ui/items/misc/rune/el_rune.sprite").unwrap().is_empty(), "읽지 못하는 그림은 빈 값");
+  assert!(b.builder.part_image(&b.lib, "가", "../밖").is_err());
+  assert_eq!(b.builder.part_sound(&b.lib, "가", "global/sfx/item/drop.flac").unwrap(), "소리".as_bytes());
+}
+
+fn add_real(b: &mut Bench) {
   for path in std::env::split_paths(&std::env::var_os("MODCUBE_REAL").unwrap()) {
     let i = b.lib.inspect(&path, &Vec::new).unwrap();
     let all: Vec<_> = i.candidates.iter().enumerate().map(|(index, c)| Choice { index, name: c.name.clone(), replace: false, places: vec![] }).collect();
@@ -746,8 +843,38 @@ fn builds_real_skins() {
     // 실제 원본처럼 이름이 15만 개 있게 한다
     let names: Vec<_> = (0..150_000).map(|n| format!("hd/items/armor/some_folder/file_{n}.model")).collect();
     let kept = files.iter().map(|(rel, body)| (rel.as_str(), Some(body.as_slice())));
-    put_originals(&b, &kept.chain(names.iter().map(|n| (n.as_str(), None))).collect::<Vec<_>>());
+    put_originals(b, &kept.chain(names.iter().map(|n| (n.as_str(), None))).collect::<Vec<_>>());
   }
+}
+
+/// 실제 스킨을 종류별로 나눈 결과를 본다. 쓰는 법은 `builds_real_skins` 와 같다
+#[test]
+#[ignore = "실제 스킨이 필요하다"]
+fn sorts_real_skins() {
+  let mut b = setup();
+  add_real(&mut b);
+  for s in b.lib.list().unwrap() {
+    let t = std::time::Instant::now();
+    let c = b.builder.contents(&b.lib, &s.name).unwrap();
+    println!("\n== {} (파일 {}, {:?})", s.name, s.files, t.elapsed());
+    for g in &c.groups {
+      let names: Vec<_> = g.parts.iter().take(4).map(|p| p.word.as_ref().map_or(p.name.clone(), |w| format!("{:?} → {}", w.original, w.text))).collect();
+      println!("{} {}개, 새 파일 {}: {}", g.name, g.parts.len(), g.parts.iter().filter(|p| p.added).count(), names.join(" | "));
+      for p in g.parts.iter().filter(|p| p.kind == modcube_build::SkinPartKind::Sound) {
+        assert!(!b.builder.part_sound(&b.lib, &s.name, &p.id).unwrap().is_empty());
+      }
+    }
+  }
+}
+
+/// 실제 스킨으로 시간을 잰다. 게임의 `strings` 폴더를 MODCUBE_STRINGS 로, 원본의 `data` 폴더를 MODCUBE_ORIGINALS 로 주면 합치는 시간까지 잰다.
+/// 스킨이 여러 파일이면 PATH 처럼 이어 쓴다. MODCUBE_SOUND 로 flac 을 주면 21번부터의 룬에 지정한다. MODCUBE_KEEP 을 주면 만든 모드를 지우지 않는다:
+/// MODCUBE_REAL=<폴더> cargo test --release -p modcube-build -- --ignored --nocapture
+#[test]
+#[ignore = "실제 스킨이 필요하다"]
+fn builds_real_skins() {
+  let mut b = setup();
+  add_real(&mut b);
   if let Some(path) = std::env::var_os("MODCUBE_SOUND") {
     b.builder.add_sound(Path::new(&path), 21, 33).unwrap();
   }

@@ -58,17 +58,15 @@ function SoundDialog({ backend, sounds, run, onClose }: Props & { sounds: Custom
   const runes = RUNES.map((_, n) => <option key={n} value={n + 1}>{runeName(n + 1)}</option>);
 
   return (
-    <Dialog title="룬 소리 지정" size="wide" onClose={onClose}>
-      <p>룬이 떨어질 때 나는 소리를 바꿉니다. 룬마다 다르게 넣을 수 있습니다.</p>
-      <p className="muted">스킨에 든 소리와 겹치면 모드를 만들 때 고를 수 있습니다.</p>
+    <Dialog title="룬 소리" size="wide" onClose={onClose}>
+      <p className="muted">룬이 떨어질 때 나는 소리입니다. 스킨과 겹치면 모드를 만들 때 선택합니다.</p>
       {sounds.length > 0 && (
         <ul className="sounds">
           {sounds.map((s) => (
             <li key={s.id}>
               <select aria-label={`${s.name} 첫 룬`} value={s.from} onChange={(e) => place(s, Number(e.target.value), Math.max(Number(e.target.value), s.to))}>{runes}</select>
-              부터
+              ~
               <select aria-label={`${s.name} 마지막 룬`} value={s.to} onChange={(e) => place(s, Math.min(s.from, Number(e.target.value)), Number(e.target.value))}>{runes}</select>
-              까지
               <span className="path" title={s.name}>{s.name}</span>
               <button type="button" onClick={() => void play(s.id, () => backend.customSound(s.id))}>{playing === s.id ? '정지' : '듣기'}</button>
               <button type="button" aria-label={`${s.name} 빼기`} onClick={() => { stop(); void attempt(() => run(() => backend.removeSound(s.id))); }}>빼기</button>
@@ -100,9 +98,8 @@ function FontDialog({ backend, font, run, onClose }: Props & { font: Custom['fon
     attempt(() => run(() => backend.setFontTargets(FONTS.filter((f) => (f === name ? on : font!.targets.includes(f))))));
 
   return (
-    <Dialog title="글꼴 지정" size="wide" onClose={onClose}>
-      <p>게임에 나오는 글자의 글꼴을 바꿉니다.</p>
-      <p className="muted">스킨에 든 글꼴과 겹치면 모드를 만들 때 고를 수 있습니다.</p>
+    <Dialog title="글꼴" size="wide" onClose={onClose}>
+      <p className="muted">스킨과 겹치면 모드를 만들 때 선택합니다.</p>
       {font && (
         <>
           <div className="font-now">

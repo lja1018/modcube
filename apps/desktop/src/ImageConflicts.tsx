@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { Backend, ImageConflict, Picture } from './backend.ts';
 import { byFolder, chooseImages, filterImages, folderOf, imageSkins, nameOf, pickedOf, type ImageChoices } from './images.ts';
+import { Near, PictureView } from './preview.tsx';
 import { useRowKeys } from './row-keys.ts';
 
 type Load = (image: ImageConflict, option: ImageConflict['options'][number]) => Promise<Picture | null>;
@@ -106,7 +107,7 @@ export function ImageConflicts({ images, order, history, setHistory, active, bus
                 <div className="image-options">
                   {i.options.map((o) => (
                     <button key={o.id} type="button" className="option" tabIndex={-1} disabled={busy} aria-pressed={o.id === pickedOf(i, choices)} title={o.skins.join(', ')} onClick={(e) => { e.stopPropagation(); choose(i, o.id); }}>
-                      <Thumb image={i} option={o} load={picture} />
+                      <Near><Shown image={i} option={o} load={picture} /></Near>
                       <small>{o.skins.join(', ')}</small>
                     </button>
                   ))}
@@ -130,40 +131,11 @@ export function ImageConflicts({ images, order, history, setHistory, active, bus
   );
 }
 
-/** 이미지가 많을 수 있어 화면 가까이 왔을 때만 읽는다 */
-function Thumb(props: { image: ImageConflict; option: ImageConflict['options'][number]; load: Load }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(false);
-  useEffect(() => {
-    const watch = new IntersectionObserver(([e]) => setNear(e!.isIntersecting), { root: box.current!.closest('.scroller'), rootMargin: '300px' });
-    watch.observe(box.current!);
-    return () => watch.disconnect();
-  }, []);
-  return <div ref={box}>{near ? <Shown {...props} /> : <div className="picture" />}</div>;
-}
-
 /** `whole` 이면 여러 장이 이어진 이미지를 모두, 아니면 첫 장만 그린다 */
 function Shown({ image, option, load, whole }: { image: ImageConflict; option: ImageConflict['options'][number]; load: Load; whole?: boolean }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [got, setGot] = useState<Picture | null | undefined>(undefined);
-  useEffect(() => {
-    let gone = false;
-    void load(image, option).then((p) => !gone && setGot(p));
-    return () => {
-      gone = true;
-    };
-    // load 는 그릴 때마다 새로 만들어지지만 하는 일은 같다
-  }, [image, option]);
-  useEffect(() => {
-    const el = canvas.current;
-    if (!got || !el) return;
-    el.width = whole ? got.width : Math.floor(got.width / got.frames);
-    el.height = got.height;
-    el.getContext('2d')!.putImageData(new ImageData(got.pixels, got.width, got.height), 0, 0);
-  }, [got, whole]);
   return (
-    <div className="picture">
-      {got === null ? <span>미리보기 없음<br />{nameOf(image.file)} · {kb(option.bytes)}</span> : <canvas ref={canvas} />}
-    </div>
+    <PictureView id={`${image.file}\n${option.id}`} load={() => load(image, option)} whole={whole}>
+      <span>미리보기 없음<br />{nameOf(image.file)} · {kb(option.bytes)}</span>
+    </PictureView>
   );
 }

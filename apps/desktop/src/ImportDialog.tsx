@@ -105,7 +105,7 @@ export function ImportDialog({ inspection, existing, onImport, onCancel }: {
                   {r.picked && have.has(nameKey(r.name)) && (
                     <label className="replace">
                       <input type="checkbox" checked={r.replace} onChange={(e) => edit(i, { replace: e.target.checked })} /> 기존 스킨 교체
-                      휴지통에 버리고 바꾸기
+                      (휴지통으로 이동)
                     </label>
                   )}
                 </div>
