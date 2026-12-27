@@ -121,6 +121,28 @@ export interface Review {
   /** 전에 해결한 충돌. `Cells.file` → 몇 번째 충돌인지. 없는 것은 새 충돌이다. 그냥 둔 곳은 `text` 가 null */
   saved: Record<string, Record<number, { text: string | null; hand: boolean }>>;
   images: ImageConflict[];
+  parts: PartConflict[];
+}
+
+/** 레이아웃이나 `hd` 의 JSON 에서 여러 스킨이 다르게 바꾼 곳 하나 */
+export interface PartConflict {
+  /** `data` 아래의 상대 경로 */
+  file: string;
+  /** 파일 안에서 몇 번째 충돌인지 */
+  at: number;
+  /** 바깥쪽부터 이 항목까지의 이름 */
+  item: string[];
+  /** 항목의 어느 값인지. 항목 전체면 null */
+  field: string | null;
+  /**
+   * 게임 원본, 목록 순서대로 스킨들의 것, 모두 넣기의 순서. 내용이 같은 스킨은 하나로 묶는다.
+   * `value` 는 JSON 글이고, `edits` 면 바꾼 값만 모은 것이다. `original` 의 `value` 가 null 이면 항목을 원본 그대로 둔다
+   */
+  options: { id: string; kind: 'original' | 'value' | 'edits' | 'gone' | 'both'; skins: string[]; value: string | null }[];
+  /** 고르지 않으면 들어가는 것. 가장 아래쪽 스킨의 것이다 */
+  base: string;
+  /** 전에 해결한 방법. 새 충돌이면 null 이고, 그냥 둔 곳은 `id` 가 null */
+  saved: { id: string | null; hand: boolean } | null;
 }
 
 /** 여러 스킨이 다르게 바꾼 이미지 하나. 고해상도와 저해상도 파일은 하나로 묶는다 */
@@ -160,6 +182,8 @@ export interface Picks {
   files: Record<string, Record<number, { text: string; hand: boolean }>>;
   /** `ImageConflict.file` → 고른 `options` 의 `id` */
   images: Record<string, { id: string; hand: boolean }>;
+  /** `PartConflict.file` → `PartConflict.at` → 고른 `options` 의 `id` */
+  parts: Record<string, Record<number, { id: string; hand: boolean }>>;
 }
 
 export interface Choice {

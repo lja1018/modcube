@@ -1,7 +1,7 @@
 //! 모드 만들기.
 //!
 //! 켠 스킨을 목록 순서대로 겹쳐 `<게임>/mods/<이름>/<이름>.mpq/` 를 만든다.
-//! 여러 스킨에 있는 문자열 파일은 게임 원본과 비교해 합치고, 그림은 어느 스킨의 것을 쓸지 고른다.
+//! 여러 스킨에 있는 문자열, 화면 배치, `hd` 의 JSON 은 게임 원본과 비교해 합치고, 그림은 어느 스킨의 것을 쓸지 고른다.
 //! 그 밖의 같은 파일은 아래쪽 스킨의 것을 쓴다.
 //! 작업용 폴더 `mods/.modcube/` 안에 다 만든 뒤 이름만 바꿔 넣으므로, 실패하거나 취소해도 쓰던 모드는 그대로다.
 
@@ -11,14 +11,14 @@ mod merging;
 mod plan;
 mod sprite;
 
-pub use choices::{Saved, SavedImage};
+pub use choices::{Saved, SavedPick};
 pub use modcube_game::Game;
 
 use choices::{Choices, Used};
 use merging::{Merger, Outcome};
 use modcube_game::Originals;
-use modcube_merge::Cell;
-use modcube_skins::{Error, IoContext, Library, Result, Source, err};
+use modcube_merge::{Cell, Part, PartKind};
+use modcube_skins::{Error, IoContext, Library, Result, Source, err, key};
 use plan::{From, Item, Plan};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -134,6 +134,35 @@ pub struct Review {
   /// 전에 해결한 충돌. `Cells::file` → 몇 번째 충돌인지. 없는 것은 새 충돌이다
   pub saved: HashMap<String, HashMap<usize, Saved>>,
   pub images: Vec<ImageConflict>,
+  pub parts: Vec<PartConflict>,
+}
+
+/// 화면 배치나 `hd` 의 JSON 에서 여러 스킨이 다르게 바꾼 곳 하나
+#[derive(Debug, Clone, Serialize)]
+pub struct PartConflict {
+  /// `data` 아래의 상대 경로
+  pub file: String,
+  /// 파일 안에서 몇 번째 충돌인지
+  pub at: usize,
+  /// 바깥쪽부터 이 항목까지의 이름
+  pub item: Vec<String>,
+  /// 항목의 어느 값인지. 항목 전체면 None
+  pub field: Option<String>,
+  pub options: Vec<PartOption>,
+  /// 고르지 않으면 넣는 것. 가장 아래쪽 스킨의 것이다
+  pub base: String,
+  /// 전에 해결한 방법. 새 충돌이면 None
+  pub saved: Option<SavedPick>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PartOption {
+  /// 내용으로 만든 값
+  pub id: String,
+  pub kind: PartKind,
+  pub skins: Vec<String>,
+  /// 보여 줄 JSON
+  pub value: Option<String>,
 }
 
 /// 여러 스킨이 다르게 바꾼 그림 하나. 고해상도와 저해상도 파일은 하나로 묶는다
@@ -146,7 +175,7 @@ pub struct ImageConflict {
   /// 고르지 않으면 넣는 것. 가장 아래쪽 스킨의 것이다
   pub base: String,
   /// 전에 해결한 방법. 새 충돌이면 None
-  pub saved: Option<SavedImage>,
+  pub saved: Option<SavedPick>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -175,12 +204,15 @@ pub struct Picks {
   pub files: HashMap<String, HashMap<usize, Pick>>,
   /// `ImageConflict::file` → 고른 그림. 고르지 않은 것은 아래쪽 스킨의 것을 쓴다
   #[serde(default)]
-  pub images: HashMap<String, ImagePick>,
+  pub images: HashMap<String, IdPick>,
+  /// `PartConflict::file` → `PartConflict::at` → 고른 것
+  #[serde(default)]
+  pub parts: HashMap<String, HashMap<usize, IdPick>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct ImagePick {
-  /// `ImageOption::id`
+pub struct IdPick {
+  /// `ImageOption::id` 나 `PartOption::id`
   pub id: String,
   /// 하나씩 직접 고른 것
   pub hand: bool,
@@ -406,18 +438,19 @@ impl Builder {
     if picks.is_some_and(|p| p.fingerprint != plan.fingerprint) {
       return err("고르는 동안 스킨이나 게임이 바뀌었습니다. 창을 닫고 모드 만들기를 다시 눌러 주세요");
     }
-    let Merging { ready, merged, conflicts, unmerged } = merge_all(&plan, &merger, picks, cancel)?;
+    let Merging { ready, merged, conflicts, mut parts, unmerged } = merge_all(&plan, &merger, picks, cancel)?;
     let (items, mut images, same) = look_all(&plan, picks, cancel)?;
-    if picks.is_none() && !(conflicts.is_empty() && images.is_empty()) {
+    if picks.is_none() && !(conflicts.is_empty() && images.is_empty() && parts.is_empty()) {
       let saved = self.choices.known(&conflicts);
       for i in &mut images {
         i.saved = self.choices.known_image(i);
       }
+      self.choices.fill_parts(&mut parts);
       self.previews = previews(&plan);
-      return Ok(Made::Conflicts(Review { fingerprint: plan.fingerprint, files: conflicts, saved, images }));
+      return Ok(Made::Conflicts(Review { fingerprint: plan.fingerprint, files: conflicts, saved, images, parts }));
     }
     plan.add(items);
-    let made = choices::made(&conflicts, &images, picks);
+    let made = choices::made(&conflicts, &images, &parts, picks);
 
     remove_dir(&p.new)?;
     let mark = Marker {
@@ -457,7 +490,7 @@ impl Builder {
       files: plan.files.len(),
       overlapped: plan.overlapped + same + unmerged.iter().map(|u| u.files.len()).sum::<usize>(),
       merged,
-      conflicts: conflicts.iter().map(|c| c.cells.len()).sum(),
+      conflicts: conflicts.iter().map(|c| c.cells.len()).sum::<usize>() + parts.len(),
       images: images.len(),
       unmerged,
       millis: started.elapsed().as_millis() as u64,
@@ -472,11 +505,11 @@ impl Builder {
     Ok(sprite::decode(&fs::read(path).at("스킨 파일 읽기", path)?).unwrap_or_default())
   }
 
-  /// 충돌 없이 합쳐지는 곳들
+  /// 충돌 없이 합쳐지는 문구들
   pub fn settled(&self, lib: &Library) -> Result<Vec<Cells>> {
     let (plan, merger) = self.plan(&lib.sources()?, &self.game()?)?;
     let mut all = Vec::new();
-    let items: Vec<_> = plan.merges().collect();
+    let items: Vec<_> = plan.merges().filter(|(f, _)| modcube_merge::is_strings(&key(&f.rel))).collect();
     each(&items, &AtomicBool::new(false), |(f, parts)| Ok(cells(f, parts, merger.settled(&f.rel, parts)?)), |c| all.push(c))?;
     all.retain(|c| !c.cells.is_empty());
     all.sort_unstable_by(|a, b| a.file.cmp(&b.file));
@@ -523,11 +556,26 @@ struct Merging {
   ready: HashMap<String, Vec<u8>>,
   merged: usize,
   conflicts: Vec<Cells>,
+  parts: Vec<PartConflict>,
   unmerged: Vec<Unmerged>,
 }
 
 fn cells(f: &Item, parts: &[(String, PathBuf)], cells: Vec<Cell>) -> Cells {
   Cells { file: f.rel.clone(), skins: parts.iter().map(|(name, _)| name.clone()).collect(), cells }
+}
+
+fn part_conflicts(f: &Item, parts: &[(String, PathBuf)], conflicts: Vec<Part>) -> impl Iterator<Item = PartConflict> {
+  let name = |n: usize| parts[n].0.clone();
+  let option = move |o: modcube_merge::PartOption| PartOption { id: o.id, kind: o.kind, skins: o.skins.into_iter().map(name).collect(), value: o.value };
+  conflicts.into_iter().enumerate().map(move |(at, c)| PartConflict {
+    file: f.rel.clone(),
+    at,
+    item: c.item,
+    field: c.field,
+    options: c.options.into_iter().map(option).collect(),
+    base: c.base,
+    saved: None,
+  })
 }
 
 /// 겹친 파일을 모두 합쳐 둔다. 디스크에는 아무것도 쓰지 않는다
@@ -538,7 +586,9 @@ fn merge_all(plan: &Plan, merger: &Merger, picks: Option<&Picks>, cancel: &Atomi
     &items,
     cancel,
     |(f, parts)| {
-      let picked = picks.and_then(|p| p.files.get(&f.rel)).into_iter().flatten().map(|(n, p)| (*n, p.text.clone())).collect();
+      let words = picks.and_then(|p| p.files.get(&f.rel)).into_iter().flatten().map(|(n, p)| (*n, p.text.clone()));
+      let ids = picks.and_then(|p| p.parts.get(&f.rel)).into_iter().flatten().map(|(n, p)| (*n, p.id.clone()));
+      let picked = words.chain(ids).collect();
       let (size, bytes, outcome) = merger.make(&f.rel, parts, &picked)?;
       unchanged(f, size)?;
       Ok((*f, *parts, bytes, outcome))
@@ -547,7 +597,11 @@ fn merge_all(plan: &Plan, merger: &Merger, picks: Option<&Picks>, cancel: &Atomi
       out.ready.insert(f.rel.clone(), bytes);
       match outcome {
         Outcome::Same => {}
-        Outcome::Merged(conflicts) => {
+        Outcome::Parts(conflicts) => {
+          out.merged += 1;
+          out.parts.extend(part_conflicts(f, parts, conflicts));
+        }
+        Outcome::Words(conflicts) => {
           out.merged += 1;
           if !conflicts.is_empty() {
             out.conflicts.push(cells(f, parts, conflicts));
@@ -558,6 +612,7 @@ fn merge_all(plan: &Plan, merger: &Merger, picks: Option<&Picks>, cancel: &Atomi
     },
   )?;
   out.conflicts.sort_unstable_by(|a, b| a.file.cmp(&b.file));
+  out.parts.sort_unstable_by(|a, b| (&a.file, a.at).cmp(&(&b.file, b.at)));
   out.unmerged = unmerged
     .into_iter()
     .map(|(reason, mut files)| {

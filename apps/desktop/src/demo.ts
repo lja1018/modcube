@@ -1,4 +1,4 @@
-import type { Backend, Candidate, Cells, ImageConflict, ModStatus, Originals, Picture, Review, Skin } from './backend.ts';
+import type { Backend, Candidate, Cells, ImageConflict, ModStatus, Originals, PartConflict, Picture, Review, Skin } from './backend.ts';
 
 /** 브라우저에서 화면만 볼 때 쓰는 가짜 보관함. 개발 서버에서만 불러온다 */
 const skin = (name: string, enabled: boolean, description: string, files: number, hasImage = false): Skin => ({
@@ -19,6 +19,11 @@ let skins: Skin[] = [
   skin('룬 이미지에 번호 크게', true, '앞쪽 룬 이미지에 번호를 크게 넣습니다', 22),
   skin('캐릭터 버튼 파란색으로', true, '캐릭터 버튼 이미지를 파란색으로 바꿉니다', 23),
   skin('캐릭터 버튼 초록색으로', true, '캐릭터 버튼 이미지를 초록색으로 바꿉니다', 24),
+  skin('상자에 빛기둥', true, '상자와 관에 빛기둥을 세웁니다', 30),
+  skin('상자 반짝이게', true, '상자와 관을 반짝이게 합니다', 31),
+  skin('기둥 낮추기', true, '시야를 가리는 기둥을 낮춥니다', 32),
+  skin('기둥 없애기', true, '시야를 가리는 기둥을 없앱니다', 33),
+  skin('큰 버튼', true, '난이도 고르는 버튼을 키웁니다', 34),
   skin('빈 스킨', false, '', 0),
 ];
 
@@ -145,6 +150,40 @@ const paint = (file: string, kind: number): Picture | null => {
   return { width: canvas.width, height: size, frames, pixels: c.getImageData(0, 0, canvas.width, size).data as Picture['pixels'] };
 };
 
+/** 배치와 모델을 바꾸는 가짜 스킨. 파일 수로 알아본다 */
+const partOf = new Map<string, PartConflict['saved']>();
+const partId = (p: PartConflict) => JSON.stringify([p.file, p.item, p.field, p.options.map((o) => o.value).sort()]);
+
+/** 둘 다 넣을 수 있는 곳, 한쪽이 없앤 곳, 색, 스킨 셋이 충돌하는 곳이 모두 나온다 */
+const partConflicts = (): PartConflict[] => {
+  type Option = PartConflict['options'][number];
+  const on = skins.filter((s) => s.enabled);
+  const counts = new Map<string, number>();
+  const clash = (file: string, item: string[], field: string | null, original: unknown, by: Record<number, { kind: Option['kind']; value?: unknown }>, both = false): PartConflict[] => {
+    const text = (v: unknown) => (v === undefined ? null : JSON.stringify(v, null, 2));
+    const options: Option[] = on.filter((s) => by[s.files]).map((s) => ({ id: String(s.files), kind: by[s.files]!.kind, skins: [s.name], value: text(by[s.files]!.value) }));
+    if (options.length < 2) return [];
+    const base = options.at(-1)!.id;
+    if (both) options.push({ id: 'both', kind: 'both', skins: [], value: null });
+    else options.unshift({ id: 'original', kind: 'original', skins: [], value: text(original) });
+    const at = counts.get(file) ?? 0;
+    counts.set(file, at + 1);
+    const part: PartConflict = { file, at, item, field, options, base, saved: null };
+    return [{ ...part, saved: partOf.get(partId(part)) ?? null }];
+  };
+  const effect = (name: string, y: number) => ({ kind: 'value' as const, value: { type: 'Entity', name: 'vfx', components: [{ type: 'VfxDefinitionComponent', filename: `data/hd/vfx/${name}.particles` }, { type: 'TransformDefinitionComponent', position: { x: 0, y, z: 0 } }] } });
+  const chests = ['chests/wood_chest', 'chests/large_chest', 'chests/jungle_chest', 'chests/tomb_chest', 'caskets/casket', 'caskets/tomb'];
+  const button = 'global/ui/layouts/characterdifficultymodalhd.json';
+  return [
+    ...clash(button, ['Frame', 'Hell'], 'rect', { x: -236, y: 302, width: 408 }, { 32: { kind: 'value', value: { x: -236, y: 260, width: 408 } }, 33: { kind: 'value', value: { x: -200, y: 302 } }, 34: { kind: 'value', value: { x: -300, y: 302, width: 540, height: 120 } } }),
+    ...clash(button, ['Frame', 'Hell'], 'textColor', { r: 1, g: 1, b: 1, a: 1 }, { 33: { kind: 'value', value: { r: 1, g: 0.3, b: 0.3, a: 1 } }, 34: { kind: 'value', value: { r: 0.95, g: 0.8, b: 0.4, a: 1 } } }),
+    ...clash('hd/env/weather/vis_event_map.json', ['Desecrated'], 'inTransitionTime', 5, { 30: { kind: 'value', value: 0 }, 32: { kind: 'value', value: 2 } }),
+    ...clash('hd/env/weather/vis_event_map.json', ['Desecrated'], 'outTransitionTime', 5, { 30: { kind: 'value', value: 0 }, 32: { kind: 'value', value: 2 } }),
+    ...chests.flatMap((c) => Array.from({ length: 8 }, (_, n) => clash(`hd/objects/${c}_${n + 1}.json`, ['vfx'], null, undefined, { 30: effect('light_pillar', -1), 31: effect('sparkle', 0.5) }, true)).flat()),
+    ...Array.from({ length: 66 }, (_, n) => clash('hd/env/preset/act3/travincal/travn.json', [`pillar_stone_${n + 1}`], null, undefined, { 32: { kind: 'edits', value: { scale: { x: 1, y: 0.4, z: 1 } } }, 33: { kind: 'gone' } })).flat(),
+  ];
+};
+
 const imports = new Map<number, Candidate[]>();
 let nextId = 1;
 
@@ -152,7 +191,9 @@ export const demoBackend: Backend = {
   async list() {
     const on = skins.filter((s) => s.enabled && WORDS.has(s.files));
     const images = imageConflicts();
-    const shared = (a: string, b: string) => images.filter((i) => [a, b].every((s) => i.options.some((o) => o.skins.includes(s)))).length;
+    const parts = partConflicts();
+    const shared = (a: string, b: string) => images.filter((i) => [a, b].every((s) => i.options.some((o) => o.skins.includes(s)))).length
+      + new Set(parts.filter((p) => [a, b].every((s) => p.options.some((o) => o.skins.includes(s)))).map((p) => p.file)).size;
     return skins.map((s) => ({
       ...s,
       overlaps: skins.filter((o) => o !== s).map((o) => ({ name: o.name, files: on.includes(s) && on.includes(o) ? 2 : shared(s.name, o.name) })).filter((o) => o.files > 0),
@@ -217,7 +258,8 @@ export const demoBackend: Backend = {
     cancelled = false;
     const { conflicts } = words();
     const images = imageConflicts();
-    if (!picks && conflicts.length + images.length > 0) {
+    const parts = partConflicts();
+    if (!picks && conflicts.length + images.length + parts.length > 0) {
       const saved: Review['saved'] = {};
       for (const { file, cells } of conflicts) {
         saved[file] = {};
@@ -226,7 +268,7 @@ export const demoBackend: Backend = {
           if (old) saved[file]![n] = old;
         });
       }
-      return { conflicts: { fingerprint: chosen(), files: conflicts, saved, images } };
+      return { conflicts: { fingerprint: chosen(), files: conflicts, saved, images, parts } };
     }
     for (let done = 0; done <= 551; done += 19) {
       onProgress(done, 551);
@@ -235,10 +277,11 @@ export const demoBackend: Backend = {
     }
     for (const { file, cells } of conflicts) cells.forEach((c, n) => solved.set(idOf(file, c), picks?.files[file]?.[n] ?? { text: null, hand: false }));
     for (const i of images) imageOf.set(imageId(i), picks?.images[i.file] ?? { id: null, hand: false });
+    for (const p of parts) partOf.set(partId(p), picks?.parts[p.file]?.[p.at] ?? { id: null, hand: false });
     mod = { ...mod, canRestore: built !== '' };
     const newName = built === '';
     built = chosen();
-    const count = conflicts.reduce((n, f) => n + f.cells.length, 0);
+    const count = conflicts.reduce((n, f) => n + f.cells.length, parts.length);
     return { built: { skins: 3, files: 551, overlapped: 0, merged: 3, conflicts: count, images: images.length, unmerged: [], millis: 640, newName, keptAs: null } };
   },
   async cancelBuild() {

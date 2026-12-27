@@ -1,4 +1,4 @@
-use modcube_build::{Builder, Built, ImagePick, Made, Pick, Picks, Review, Saved, State};
+use modcube_build::{Builder, Built, IdPick, Made, Pick, Picks, Review, Saved, State};
 use modcube_skins::{Choice, Library, Result};
 use std::{
   fs,
@@ -199,7 +199,9 @@ fn put_originals(b: &Bench, files: &[(&str, Option<&[u8]>)]) {
   for (rel, body) in files {
     table += rel;
     if let Some(body) = body {
-      let blob = [b"BLTE\0\0\0\0N", *body].concat();
+      let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+      std::io::Write::write_all(&mut z, body).unwrap();
+      let blob = [b"BLTE\0\0\0\0Z", &z.finish().unwrap()[..]].concat();
       let key: String = Md5::digest(&blob)[..9].iter().map(|b| format!("{b:02x}")).collect();
       table += &format!("\t{}\t{}\t{key}", out.len(), blob.len());
       out.extend(blob);
@@ -380,7 +382,7 @@ const RUNE_LOW: &str = "hd/ui/rune/el.lowend.sprite";
 /// (파일, 고르는 스킨, 직접 골랐는지)
 fn pick_images(r: &Review, all: &[(&str, &str, bool)]) -> Picks {
   let id = |file: &str, skin: &str| r.images.iter().find(|i| i.file == file).unwrap().options.iter().find(|o| o.skins.iter().any(|s| s == skin)).unwrap().id.clone();
-  let images = all.iter().map(|(file, skin, hand)| (file.to_string(), ImagePick { id: id(file, skin), hand: *hand })).collect();
+  let images = all.iter().map(|(file, skin, hand)| (file.to_string(), IdPick { id: id(file, skin), hand: *hand })).collect();
   Picks { fingerprint: r.fingerprint.clone(), images, ..Picks::default() }
 }
 
@@ -461,25 +463,75 @@ fn previews_the_images_in_conflict() {
   assert_eq!(b.builder.image(RUNE, "아래").unwrap(), b"");
 }
 
-/// 실제 스킨으로 시간을 잰다. 게임의 `strings` 폴더를 MODCUBE_STRINGS 로 주면 합치는 시간까지 잰다:
+const CHEST: &str = "hd/objects/chest.json";
+
+fn chest(more: &str) -> String {
+  format!(r#"{{"entities":[{{"id":1,"name":"root","v":1}}{more}]}}"#)
+}
+
+#[test]
+fn asks_about_parts_and_remembers_them() {
+  let mut b = setup();
+  put_originals(&b, &[(CHEST, Some(chest("").as_bytes()))]);
+  let (up, down) = (r#",{"id":2,"name":"vfx","v":2}"#, r#",{"id":3,"name":"vfx","v":3}"#);
+  b.add("위", &[(CHEST, &chest(up).replace("\"v\":1", "\"v\":9"))]);
+  b.add("아래", &[(CHEST, &chest(down))]);
+  let r = b.review();
+  let p = &r.parts[0];
+  assert_eq!((r.files.len(), r.images.len(), r.parts.len(), p.file.as_str(), p.saved.clone()), (0, 0, 1, CHEST, None));
+  assert_eq!((p.options[0].skins.as_slice(), p.base == p.options[1].id), (&["위".to_string()][..], true));
+  assert!(b.builder.settled(&b.lib).unwrap().is_empty(), "문구만 보여 준다");
+
+  // 화면이 보내는 모양 그대로 읽는다
+  let picks = |id: &str| serde_json::from_value::<Picks>(serde_json::json!({ "fingerprint": r.fingerprint, "files": {}, "parts": { CHEST: { "0": { "id": id, "hand": true } } } })).unwrap();
+  let made = built(b.make(Some(&picks("both"))).unwrap());
+  assert_eq!((made.merged, made.conflicts, made.overlapped), (1, 1, 0));
+  let root = r#"{"entities":[{"id":1,"name":"root","v":9}"#;
+  assert_eq!((b.read(CHEST), b.state()), (format!("{root}{up}{down}]}}"), State::Current));
+
+  // 순서를 바꿔도 같은 충돌이고, 내용이 바뀌면 새 충돌이다
+  b.lib.move_to("위", 1).unwrap();
+  let saved = b.review().parts[0].saved.clone().unwrap();
+  assert_eq!((saved.id.as_deref(), saved.hand), (Some("both"), true));
+  b.add("맨 아래", &[(CHEST, &chest(r#",{"id":4,"name":"vfx","v":4}"#))]);
+  assert_eq!(b.review().parts[0].saved, None);
+  b.build().unwrap();
+  assert_eq!(b.read(CHEST), format!(r#"{root},{{"id":4,"name":"vfx","v":4}}]}}"#));
+}
+
+/// 실제 스킨으로 시간을 잰다. 게임의 `strings` 폴더를 MODCUBE_STRINGS 로, 원본의 `data` 폴더를 MODCUBE_ORIGINALS 로 주면 합치는 시간까지 잰다.
+/// 스킨이 여러 파일이면 PATH 처럼 이어 쓴다. MODCUBE_KEEP 을 주면 만든 모드를 지우지 않는다:
 /// MODCUBE_REAL=<폴더> cargo test --release -p modcube-build -- --ignored --nocapture
 #[test]
 #[ignore = "실제 스킨이 필요하다"]
 fn builds_real_skins() {
   let mut b = setup();
-  let i = b.lib.inspect(Path::new(&std::env::var("MODCUBE_REAL").unwrap()), &Vec::new).unwrap();
-  let all: Vec<_> = i.candidates.iter().enumerate().map(|(index, c)| Choice { index, name: c.name.clone(), replace: false, places: vec![] }).collect();
-  b.lib.import(i.id, &all).unwrap();
-  if let Some(dir) = std::env::var_os("MODCUBE_STRINGS") {
-    let files: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
-    let files: Vec<_> = files.iter().map(|p| (format!("local/lng/strings/{}", p.file_name().unwrap().to_str().unwrap()), fs::read(p).unwrap())).collect();
+  for path in std::env::split_paths(&std::env::var_os("MODCUBE_REAL").unwrap()) {
+    let i = b.lib.inspect(&path, &Vec::new).unwrap();
+    let all: Vec<_> = i.candidates.iter().enumerate().map(|(index, c)| Choice { index, name: c.name.clone(), replace: false, places: vec![] }).collect();
+    b.lib.import(i.id, &all).unwrap();
+  }
+  fn walk(dir: &Path, rel: &str, files: &mut Vec<(String, Vec<u8>)>) {
+    for e in fs::read_dir(dir).unwrap().map(|e| e.unwrap()) {
+      let rel = format!("{rel}{}", e.file_name().to_str().unwrap());
+      if e.path().is_dir() { walk(&e.path(), &format!("{rel}/"), files) } else { files.push((rel, fs::read(e.path()).unwrap())) }
+    }
+  }
+  let mut files = Vec::new();
+  for (name, rel) in [("MODCUBE_STRINGS", "local/lng/strings/"), ("MODCUBE_ORIGINALS", "")] {
+    if let Some(dir) = std::env::var_os(name) {
+      walk(Path::new(&dir), rel, &mut files);
+    }
+  }
+  if !files.is_empty() {
     // 실제 원본처럼 이름이 15만 개 있게 한다
     let names: Vec<_> = (0..150_000).map(|n| format!("hd/items/armor/some_folder/file_{n}.model")).collect();
     let kept = files.iter().map(|(rel, body)| (rel.as_str(), Some(body.as_slice())));
     put_originals(&b, &kept.chain(names.iter().map(|n| (n.as_str(), None))).collect::<Vec<_>>());
   }
   for _ in 0..3 {
-    println!("{:?}", b.build().unwrap());
+    let r = b.build().unwrap();
+    println!("{} ms, 파일 {}, 합침 {}, 충돌 {}, 이미지 {}, 통째로 {}, 못 합침 {:?}", r.millis, r.files, r.merged, r.conflicts, r.images, r.overlapped, r.unmerged);
   }
   let time = |what: &str, work: &mut dyn FnMut() -> usize| {
     let t = std::time::Instant::now();
@@ -493,10 +545,18 @@ fn builds_real_skins() {
           assert!(!b.builder.image(&i.file, &o.skins[0]).unwrap().is_empty(), "{}", i.file);
         }
       }
+      println!("배치·모델 {}", r.parts.len());
+      if std::env::var_os("MODCUBE_KEEP").is_some() {
+        fs::write(b.dir.path().join("parts.json"), serde_json::to_vec(&r.parts).unwrap()).unwrap();
+      }
       r.files.iter().map(|f| f.cells.len()).sum()
     }
     Made::Built(_) => 0,
   });
   time("자동으로 합친 곳", &mut || b.builder.settled(&b.lib).unwrap().iter().map(|f| f.cells.len()).sum());
   time("상태", &mut || b.state() as usize);
+  if std::env::var_os("MODCUBE_KEEP").is_some() {
+    println!("{}", b.dir.path().display());
+    std::mem::forget(b);
+  }
 }

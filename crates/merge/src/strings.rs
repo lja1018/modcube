@@ -2,6 +2,7 @@
 
 use crate::{
   Broken, Cell, Merged, Picks,
+  edit::{Edit, apply},
   json::{Entry, Table, quote, read, same, value},
 };
 use std::{
@@ -80,7 +81,7 @@ fn merge<'a>(original: Option<&'a [u8]>, skins: &[&'a [u8]], picks: &'a Picks) -
   Ok((apply(base_text, edits), out))
 }
 
-fn text(bytes: &[u8], skin: Option<usize>) -> Result<&str, Broken> {
+pub(crate) fn text(bytes: &[u8], skin: Option<usize>) -> Result<&str, Broken> {
   std::str::from_utf8(bytes).map_err(|e| Broken { skin, line: bytes[..e.valid_up_to()].iter().filter(|b| **b == b'\n').count() + 1 })
 }
 
@@ -161,8 +162,6 @@ fn want<'a>(wanted: &mut Wanted<'a>, skin: usize, raw: &'a str) {
   }
 }
 
-/// 원문에서 (시작, 끝) 자리를 이 글로 바꾼다
-type Edit<'a> = (usize, usize, Cow<'a, str>);
 /// (문구 이름, 언어, 원본, 스킨들의 값)
 type Settled<'a> = (&'a str, &'a str, Option<&'a str>, Wanted<'a>);
 
@@ -197,19 +196,4 @@ fn cell(skins: usize, key: &str, field: &str, original: Option<&str>, wanted: &W
     values[*skin] = Some(value(raw).into_owned());
   }
   Cell { key: value(key).into_owned(), field: field.into(), original: original.map(|o| value(o).into_owned()), values }
-}
-
-/// 바뀐 자리만 고치고 나머지는 원문 그대로 둔다
-fn apply(text: &str, mut edits: Vec<Edit>) -> Vec<u8> {
-  // 같은 자리에 끼워 넣는 것끼리는 넣은 순서를 지킨다
-  edits.sort_by_key(|e| (e.0, e.1));
-  let mut out = Vec::with_capacity(text.len() + edits.iter().map(|e| e.2.len()).sum::<usize>());
-  let mut at = 0;
-  for (from, to, new) in edits {
-    out.extend_from_slice(&text.as_bytes()[at..from]);
-    out.extend_from_slice(new.as_bytes());
-    at = to;
-  }
-  out.extend_from_slice(&text.as_bytes()[at..]);
-  out
 }

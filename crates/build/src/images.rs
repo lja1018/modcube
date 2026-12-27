@@ -1,5 +1,5 @@
 use crate::{
-  ImageConflict, ImageOption, ImagePick,
+  ImageConflict, ImageOption, IdPick,
   plan::{Fnv, From, Item},
 };
 use modcube_skins::{IoContext, Result, err, key};
@@ -35,7 +35,7 @@ pub(crate) struct Looked {
 
 impl Image {
   /// 내용을 비교해 넣을 것을 정한다. 다르면 고른 스킨의 것을, 고르지 않았으면 가장 아래쪽 스킨의 것을 넣는다
-  pub fn look(&self, pick: Option<&ImagePick>) -> Result<Looked> {
+  pub fn look(&self, pick: Option<&IdPick>) -> Result<Looked> {
     let mut hashes: Vec<Vec<(String, u64)>> = Vec::with_capacity(self.skins.len());
     for (_, files) in &self.skins {
       hashes.push(files.iter().map(|f| Ok((key(&f.rel), hash(f)?))).collect::<Result<_>>()?);

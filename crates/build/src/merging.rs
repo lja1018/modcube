@@ -1,5 +1,5 @@
 use modcube_game::Pack;
-use modcube_merge::{Broken, Cell, Merged, Picks};
+use modcube_merge::{Broken, Cell, Merged, MergedParts, Part, Picks, is_strings};
 use modcube_skins::{IoContext, Result, key};
 use std::{fs, path::PathBuf, sync::Mutex};
 
@@ -8,7 +8,8 @@ pub(crate) enum Outcome {
   /// 스킨마다 내용이 같아 그대로 넣었다
   Same,
   /// 합쳤다. 여러 스킨이 같은 곳을 다르게 바꾼 곳들
-  Merged(Vec<Cell>),
+  Words(Vec<Cell>),
+  Parts(Vec<Part>),
   /// 합치지 못해 아래쪽 스킨의 것을 통째로 넣었다. 그 이유
   Whole(String),
 }
@@ -35,15 +36,22 @@ impl Merger {
     let outcome = if all_same(&files) {
       Outcome::Same
     } else {
-      match self.compare(rel, parts, &files, |original, files| modcube_merge::strings(original, files, picks)) {
-        Ok(Merged { bytes, conflicts }) => return Ok((size, bytes, Outcome::Merged(conflicts))),
+      let merged = self.compare(rel, parts, &files, |original, files| {
+        if is_strings(&key(rel)) {
+          modcube_merge::strings(original, files, picks).map(|Merged { bytes, conflicts }| (bytes, Outcome::Words(conflicts)))
+        } else {
+          modcube_merge::parts(original, files, picks).map(|MergedParts { bytes, conflicts }| (bytes, Outcome::Parts(conflicts)))
+        }
+      });
+      match merged {
+        Ok((bytes, outcome)) => return Ok((size, bytes, outcome)),
         Err(reason) => Outcome::Whole(reason),
       }
     };
     Ok((size, files.pop().unwrap_or_default(), outcome))
   }
 
-  /// 충돌 없이 합쳐지는 곳. 합치지 못하는 파일이면 비어 있다
+  /// 충돌 없이 합쳐지는 문구. 합치지 못하는 파일이면 비어 있다
   pub fn settled(&self, rel: &str, parts: &[(String, PathBuf)]) -> Result<Vec<Cell>> {
     let files = read(parts)?;
     if all_same(&files) {
@@ -70,12 +78,15 @@ impl Merger {
   /// 게임에 없는 파일이면 None
   fn original(&self, rel: &str) -> std::result::Result<Option<Vec<u8>>, String> {
     let Some(pack) = &self.pack else { return Err("비교할 게임 원본이 아직 준비되지 않았습니다".into()) };
-    let mut pack = pack.lock().unwrap_or_else(|e| e.into_inner());
-    match pack.read(rel) {
-      Ok(None) if pack.contains(rel) => Err("비교할 게임 원본에 이 파일이 빠져 있습니다".into()),
-      Ok(o) => Ok(o),
-      Err(e) => Err(e.to_string()),
-    }
+    let packed = {
+      let mut pack = pack.lock().unwrap_or_else(|e| e.into_inner());
+      match pack.packed(rel) {
+        Ok(None) if pack.contains(rel) => return Err("비교할 게임 원본에 이 파일이 빠져 있습니다".into()),
+        got => got,
+      }
+    };
+    // 큰 파일은 푸는 데 오래 걸려, 다른 코어가 기다리지 않게 잠금을 푼 뒤에 한다
+    packed.and_then(|p| p.map(|p| p.unpack()).transpose()).map_err(|e| e.to_string())
   }
 }
 
