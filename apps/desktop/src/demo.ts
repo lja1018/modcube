@@ -1,4 +1,4 @@
-import type { Backend, Candidate, Cells, ModStatus, Originals, Skin } from './backend.ts';
+import type { Backend, Candidate, Cells, ModStatus, Originals, Review, Skin } from './backend.ts';
 
 /** 브라우저에서 화면만 볼 때 쓰는 가짜 보관함. 개발 서버에서만 불러온다 */
 const skin = (name: string, enabled: boolean, description: string, files: number, hasImage = false): Skin => ({
@@ -6,10 +6,14 @@ const skin = (name: string, enabled: boolean, description: string, files: number
 });
 
 let skins: Skin[] = [
-  skin('빛기둥 예시', true, '떨어진 아이템에 빛기둥을 세웁니다', 12, true),
-  skin('문자열 예시', true, '아이템 이름에 색을 넣습니다', 4),
+  skin('아이템 빛기둥', true, '떨어진 아이템에 빛기둥을 세웁니다', 12, true),
+  skin('아이템 이름 색칠', true, '아이템 이름에 색을 넣습니다', 4),
   skin('아주 긴 이름을 가진 스킨이 표에서 어떻게 보이는지 확인하는 예시 (부적, 보석, 키, 룬)', false, '설명도 아주 길어서 한 줄에 다 들어가지 않는 경우를 확인합니다. 줄임표로 잘리고 마우스를 올리면 전체가 보여야 합니다', 625),
-  skin('번역 예시', true, '', 4),
+  skin('영어 이름으로 바꾸기', true, '아이템 이름을 영어로 바꿉니다', 5),
+  skin('짧은 이름', true, '물약과 두루마리 이름을 줄입니다', 6),
+  skin('별표 붙이기', true, '물약 이름 앞에 별표를 붙입니다', 7),
+  skin('효과 적어 두기', true, '물약 이름에 효과를 적습니다', 8),
+  skin('옛날 이름', true, '물약을 옛날 이름으로 바꿉니다', 9),
   skin('빈 스킨', false, '', 0),
 ];
 
@@ -43,26 +47,45 @@ let kept: Originals['kept'] = [];
 const originals = (): Originals => ({ current: mod.game && '3.4.95032', missing: 0, kept, error: null });
 let built = '';
 let cancelled = false;
+/** 모드를 만들면 충돌 해결을 저장한다. 스킨을 켜거나 끄면 후보가 달라진 문구만 새 충돌이 된다 */
+const solved = new Map<string, { text: string | null; hand: boolean }>();
+const idOf = (file: string, { key, field, original, values }: Cells['cells'][number]) =>
+  JSON.stringify([file, key, field, original, [...new Set(values.filter((v) => v !== null))].sort()]);
 const chosen = () => mod.name + JSON.stringify(skins.filter((s) => s.enabled).map((s) => s.name));
 
-/** 스킨 셋이 부딪히는 곳, 새로 넣은 문구, 긴 글, 모르는 색이 모두 나온다 */
+/** 문구를 바꾸는 가짜 스킨. 이름과 순서는 화면에서 바뀌므로 파일 수로 알아본다 */
+type Kind = 'color' | 'english' | 'short' | 'star' | 'effect' | 'old';
+const WORDS = new Map<number, Kind>([[4, 'color'], [5, 'english'], [6, 'short'], [7, 'star'], [8, 'effect'], [9, 'old']]);
+
+/** 스킨 셋이 충돌하는 곳, 새로 넣은 문구, 긴 글, 모르는 색이 모두 나온다 */
 const words = (): { conflicts: Cells[]; settled: Cells[] } => {
-  const on = skins.filter((s) => s.enabled && s.files === 4).map((s) => s.name);
-  const names = ['빛기둥 예시', ...on];
-  const cell = (key: string, original: string | null, values: (string | null)[], field = 'koKR') => ({ key, field, original, values });
-  const many = Array.from({ length: 440 }, (_, n) => cell(`Unique ${n + 1}`, `검은 혀 ${n + 1}`, [n % 9 === 0 ? `ÿc1검은 혀 ${n + 1}` : null, `ÿc4검은 혀 ${n + 1}`, `ÿc4블랙텅 ${n + 1}`]));
-  const conflicts = [
-    { file: 'local/lng/strings/item-names.json', skins: names, cells: many },
-    {
-      file: 'local/lng/strings/ui.json', skins: names,
-      cells: [
-        cell('StrChatLevel', '레벨 %d', [null, 'ÿc2레벨 %d', '%d 레벨']),
-        cell('NewHelp', null, [null, '첫 줄\n둘째 줄 ÿcU(15~25)ÿc3 저항', '아주 긴 글이 들어 있어도 표가 옆으로 넘치지 않고 아래에서 전체를 볼 수 있는지 확인하는 예시입니다']),
-        cell('Exit', 'Exit', ['Quit', 'Leave', null], 'enUS'),
-      ],
-    },
+  const on = skins.filter((s) => s.enabled && WORDS.has(s.files));
+  const names = on.map((s) => s.name);
+  type By = Partial<Record<Kind, string>>;
+  const cell = (key: string, original: string | null, by: By, field = 'koKR') => ({ key, field, original, values: on.map((s) => by[WORDS.get(s.files)!] ?? null) });
+  const potions: Record<string, By> = {
+    '치유 물약': { star: '★ 치유 물약', effect: '치유 물약 (생명력을 천천히 채워 줍니다)', old: '빨간 물약' },
+    '마나 물약': { star: '★ 마나 물약', effect: '마나 물약 (마나를 천천히 채워 줍니다)', old: '파란 물약' },
+  };
+  const plain: [string, string, string, string?][] = [
+    ['치유 물약', 'Healing Potion', 'ÿc1', 'HP'], ['마나 물약', 'Mana Potion', 'ÿc3', 'MP'], ['해독 물약', 'Antidote', 'ÿc2', '해독'],
+    ['귀환 두루마리', 'Scroll of Return', 'ÿc8', '귀환'], ['감정 두루마리', 'Scroll of Lore', 'ÿc8', '감정'], ['열쇠', 'Key', 'ÿc9'],
   ];
-  const settled = [{ file: 'local/lng/strings/item-names.json', skins: names, cells: Array.from({ length: 65_000 }, (_, n) => cell(`Item ${n + 1}`, `물건 ${n + 1}`, [null, `ÿc2물건 ${n + 1}`, null])) }];
+  const kinds = [['단검', 'Dagger'], ['장검', 'Long Sword'], ['도끼', 'Axe'], ['활', 'Bow'], ['지팡이', 'Staff'], ['투구', 'Helm'], ['갑옷', 'Armor'], ['장갑', 'Gloves'], ['장화', 'Boots'], ['방패', 'Shield']] as const;
+  const looks = [['낡은', 'Old'], ['튼튼한', 'Sturdy'], ['빛나는', 'Shining'], ['날카로운', 'Sharp'], ['무거운', 'Heavy'], ['가벼운', 'Light'], ['검은', 'Black'], ['하얀', 'White'], ['붉은', 'Red'], ['푸른', 'Blue']] as const;
+  const items = [
+    ...plain.map(([ko, en, color, short]) => cell(en, ko, { color: color + ko, english: en, short, ...potions[ko] })),
+    ...looks.flatMap(([ko, en]) => kinds.map(([k, e]) => cell(`${en} ${e}`, `${ko} ${k}`, { color: `ÿc2${ko} ${k}`, english: `${en} ${e}` }))),
+  ];
+  const ui = [
+    cell('CharLevel', '레벨 %d', { color: 'ÿc2레벨 %d', english: 'Level %d', short: 'Lv %d' }),
+    cell('RuneHelp', null, { color: '룬을 홈에 끼우면\n무기가 강해집니다. ÿcU(15~25)ÿc3 저항', english: 'Put runes in the sockets of a weapon to make it stronger. This text is long on purpose, to check that it does not stretch the table.' }),
+    cell('Exit', 'Exit', { color: 'ÿc1Exit', short: 'Quit' }, 'enUS'),
+  ];
+  // 둘 이상이 다르게 바꾼 곳만 충돌이다
+  const clash = (file: string, cells: Cells['cells']) => ({ file, skins: names, cells: cells.filter((c) => new Set(c.values.filter((v) => v !== null)).size > 1) });
+  const conflicts = [clash('local/lng/strings/item-names.json', items), clash('local/lng/strings/ui.json', ui)].filter((f) => f.cells.length > 0);
+  const settled = [{ file: 'local/lng/strings/item-names.json', skins: names, cells: Array.from({ length: 65_000 }, (_, n) => cell(`Gem ${n + 1}`, `보석 ${n + 1}`, { color: `ÿc2보석 ${n + 1}` })) }];
   return on.length > 1 ? { conflicts, settled } : { conflicts: [], settled: [] };
 };
 
@@ -71,10 +94,10 @@ let nextId = 1;
 
 export const demoBackend: Backend = {
   async list() {
-    const on = skins.filter((s) => s.enabled && s.files === 4);
+    const on = skins.filter((s) => s.enabled && WORDS.has(s.files));
     return skins.map((s) => ({
       ...s,
-      overlaps: on.includes(s) ? on.filter((o) => o !== s).map((o) => ({ name: o.name, files: 4 })) : [],
+      overlaps: on.includes(s) ? on.filter((o) => o !== s).map((o) => ({ name: o.name, files: 2 })) : [],
     }));
   },
   enable: async (name, enabled) => edit(name, { enabled }),
@@ -102,8 +125,8 @@ export const demoBackend: Backend = {
     const flat = path.includes('파일만');
     if (flat && !kept.some((k) => k.version === '3.4.95032')) return { id: nextId++, source: path, candidates: [], skipped: [], stray: 0, needsGame: true };
     const candidates = flat ? [loose()] : path.includes('여러')
-      ? [candidate('1번 버전', '1번 버전/data'), candidate('2번 버전', '2번 버전/data'), candidate('번역 예시', '번역 예시/data')]
-      : [candidate('번역 예시', 'data')];
+      ? [candidate('1번 버전', '1번 버전/data'), candidate('2번 버전', '2번 버전/data'), candidate('영어 이름으로 바꾸기', '영어 이름으로 바꾸기/data')]
+      : [candidate('영어 이름으로 바꾸기', 'data')];
     const id = nextId++;
     imports.set(id, candidates);
     const skipped = path.endsWith('.mpq')
@@ -134,12 +157,23 @@ export const demoBackend: Backend = {
   async build(_, picks, onProgress) {
     cancelled = false;
     const { conflicts } = words();
-    if (!picks && conflicts.length > 0) return { conflicts: { fingerprint: chosen(), files: conflicts } };
+    if (!picks && conflicts.length > 0) {
+      const saved: Review['saved'] = {};
+      for (const { file, cells } of conflicts) {
+        saved[file] = {};
+        cells.forEach((c, n) => {
+          const old = solved.get(idOf(file, c));
+          if (old) saved[file]![n] = old;
+        });
+      }
+      return { conflicts: { fingerprint: chosen(), files: conflicts, saved } };
+    }
     for (let done = 0; done <= 551; done += 19) {
       onProgress(done, 551);
       await new Promise((r) => setTimeout(r, 60));
       if (cancelled) throw '모드 만들기를 취소했습니다. 쓰던 모드는 그대로입니다';
     }
+    for (const { file, cells } of conflicts) cells.forEach((c, n) => solved.set(idOf(file, c), picks?.files[file]?.[n] ?? { text: null, hand: false }));
     mod = { ...mod, canRestore: built !== '' };
     const newName = built === '';
     built = chosen();

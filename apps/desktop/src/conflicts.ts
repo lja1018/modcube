@@ -1,4 +1,4 @@
-import type { Cells, Picks } from './backend.ts';
+import type { Cells, Picks, Review } from './backend.ts';
 
 /** 스킨이 바꾼 문구 하나의 언어 하나 */
 export interface Row {
@@ -16,6 +16,8 @@ export interface Row {
   base: string;
   /** 아니면 충돌 없이 합친 곳이라 고를 것이 없다 */
   conflict: boolean;
+  /** 전에 해결한 적이 없는 충돌 */
+  fresh: boolean;
   /** 색 표시를 뺀 소문자. 찾기에 쓴다 */
   search: string;
 }
@@ -30,22 +32,49 @@ export interface Filter {
   lang: string;
   /** 이 두 스킨이 함께 바꾼 곳만 */
   pair: readonly [string, string] | null;
+  /** 새 충돌만 */
+  fresh: boolean;
 }
 
 const plain = (text: string) => text.replace(/ÿc./gu, '').toLowerCase();
 
-export function rowsOf(files: Cells[], conflict: boolean): Row[] {
+/** `saved` 는 전에 해결한 충돌. 충돌 없이 합친 곳이면 null */
+export function rowsOf(files: Cells[], saved: Review['saved'] | null): Row[] {
   return files.flatMap(({ file, skins, cells }) =>
     cells.map(({ key, field, original, values }, at) => ({
-      file, at, key, lang: field, original, skins, values, conflict,
+      file, at, key, lang: field, original, skins, values,
+      conflict: saved !== null,
+      fresh: saved !== null && !saved[file]?.[at],
       base: values.findLast((v) => v !== null) ?? '',
       search: plain([key, original, ...values].filter((v) => v !== null).join('\n')),
     })),
   );
 }
 
+/** 전에 고른 것. 그냥 둔 곳은 넣지 않아 계속 아래쪽 스킨을 따른다 */
+export function savedChoices(rows: Row[], saved: Review['saved']): Choices {
+  const all = new Map<Row, { text: string; hand: boolean }>();
+  for (const r of rows) {
+    const old = saved[r.file]?.[r.at];
+    if (old && old.text !== null) all.set(r, { text: old.text, hand: old.hand });
+  }
+  return all;
+}
+
 export const valueOf = (row: Row, skin: string): string | null => row.values[row.skins.indexOf(skin)] ?? null;
 export const resultOf = (row: Row, choices: Choices): string => choices.get(row)?.text ?? row.base;
+
+/** 고를 수 있는 것. 똑같이 바꾼 스킨끼리는 하나로 묶는다. 게임 원본이 있으면 맨 앞이다 */
+export function optionsOf(row: Row): { text: string; original: boolean; skins: string[] }[] {
+  const all = row.original === null ? [] : [{ text: row.original, original: true, skins: [] as string[] }];
+  row.values.forEach((text, n) => {
+    if (text === null) return;
+    const same = all.find((o) => o.text === text);
+    if (same) same.skins.push(row.skins[n]!);
+    else all.push({ text, original: false, skins: [row.skins[n]!] });
+  });
+  return all;
+}
 
 /** 하나라도 바꾼 스킨을 목록 순서대로 */
 export function skinsOf(rows: Row[], order: string[]): string[] {
@@ -65,10 +94,11 @@ export function pairsOf(rows: Row[], skins: string[]): [string, string][] {
   return all.filter((pair) => rows.some((r) => together(r, pair)));
 }
 
-export function filterRows(rows: Row[], choices: Choices, { query, file, lang, pair }: Filter): Row[] {
+export function filterRows(rows: Row[], choices: Choices, { query, file, lang, pair, fresh }: Filter): Row[] {
   const q = plain(query.trim());
   return rows.filter(
     (r) =>
+      (!fresh || r.fresh) &&
       (!file || r.file === file) &&
       (!lang || r.lang === lang) &&
       (!pair || together(r, pair)) &&
@@ -76,25 +106,30 @@ export function filterRows(rows: Row[], choices: Choices, { query, file, lang, p
   );
 }
 
-/** `rows` 를 모두 이 스킨의 것으로. 이 스킨이 바꾸지 않은 곳과 직접 고른 곳은 그대로 둔다 */
-export function chooseAll(rows: Row[], choices: Choices, skin: string): { choices: Choices; changed: number; kept: number } {
+/**
+ * `rows` 를 모두 이 스킨의 것으로. 이 스킨이 바꾸지 않은 곳과 직접 고른 곳은 그대로 둔다.
+ * 이미 이 스킨의 글자인 곳도 골라 두어, 나중에 순서를 바꿔도 그대로다. `matched` 는 그런 곳까지 센 수
+ */
+export function chooseAll(rows: Row[], choices: Choices, skin: string): { choices: Choices; matched: number; kept: number } {
   const next = new Map(choices);
-  let [changed, kept] = [0, 0];
+  let [matched, kept] = [0, 0];
   for (const r of rows) {
     const text = valueOf(r, skin);
-    if (!r.conflict || text === null || resultOf(r, choices) === text) continue;
-    if (choices.get(r)?.hand) kept++;
-    else {
-      next.set(r, { text, hand: false });
-      changed++;
+    if (!r.conflict || text === null) continue;
+    const old = choices.get(r);
+    if (old?.hand && old.text !== text) {
+      kept++;
+      continue;
     }
+    if (!old?.hand) next.set(r, { text, hand: false });
+    matched++;
   }
-  return { choices: next, changed, kept };
+  return { choices: next, matched, kept };
 }
 
 export function toPicks(fingerprint: string, choices: Choices): Picks {
   const files: Picks['files'] = {};
-  for (const [row, { text }] of choices) if (text !== row.base) (files[row.file] ??= {})[row.at] = text;
+  for (const [row, { text, hand }] of choices) (files[row.file] ??= {})[row.at] = { text, hand };
   return { fingerprint, files };
 }
 

@@ -1,4 +1,4 @@
-use modcube_build::{Builder, Built, Made, Picks, Review, State};
+use modcube_build::{Builder, Built, Made, Pick, Picks, Review, Saved, State};
 use modcube_skins::{Choice, Library, Result};
 use std::{
   fs,
@@ -259,10 +259,86 @@ fn asks_about_conflicts_before_making_anything() {
   assert_eq!((settled.len(), settled[0].cells.len(), settled[0].cells[0].field.as_str()), (1, 1, "enUS"));
 
   // 화면이 보내는 모양 그대로 읽는다
-  let picks = |fingerprint: &str| serde_json::from_value::<Picks>(serde_json::json!({ "fingerprint": fingerprint, "files": { UI: { "0": "직접" } } })).unwrap();
+  let picks = |fingerprint: &str| serde_json::from_value::<Picks>(serde_json::json!({ "fingerprint": fingerprint, "files": { UI: { "0": { "text": "직접", "hand": true } } } })).unwrap();
   assert!(b.make(Some(&picks("예전"))).unwrap_err().to_string().contains("바뀌었습니다"));
   assert_eq!(built(b.make(Some(&picks(&r.fingerprint))).unwrap()).conflicts, 1);
   assert_eq!((b.read(UI), b.state()), (words("B", "직접"), State::Current));
+}
+
+/// 첫 파일의 충돌에서 고른 것
+fn pick(r: &Review, all: &[(usize, &str, bool)]) -> Picks {
+  let picked = all.iter().map(|(n, text, hand)| (*n, Pick { text: text.to_string(), hand: *hand })).collect();
+  Picks { fingerprint: r.fingerprint.clone(), files: [(r.files[0].file.clone(), picked)].into() }
+}
+
+fn saved(text: Option<&str>, hand: bool) -> Option<Saved> {
+  Some(Saved { text: text.map(Into::into), hand })
+}
+
+/// 첫 파일의 (언어, 전에 해결한 방법)
+fn known(r: &Review) -> Vec<(&str, Option<Saved>)> {
+  let f = &r.files[0];
+  f.cells.iter().enumerate().map(|(n, c)| (c.field.as_str(), r.saved[&f.file].get(&n).cloned())).collect()
+}
+
+#[test]
+fn remembers_how_conflicts_were_solved() {
+  let mut b = setup();
+  put_originals(&b, &[(UI, Some(words("A", "가").as_bytes()))]);
+  b.add("위", &[(UI, &words("B", "나"))]);
+  b.add("아래", &[(UI, &words("C", "다"))]);
+  let r = b.review();
+  assert_eq!(known(&r), [("enUS", None), ("koKR", None)]);
+
+  // 만들지 못하면 저장하지 않는다
+  let picks = pick(&r, &[(1, "다", true)]);
+  assert!(b.builder.build(&b.lib, false, Some(&picks), &AtomicBool::new(true), &mut |_, _| {}).is_err());
+  assert_eq!(known(&b.review()), [("enUS", None), ("koKR", None)]);
+  built(b.make(Some(&picks)).unwrap());
+  let solved = [("enUS", saved(None, false)), ("koKR", saved(Some("다"), true))];
+  assert_eq!(known(&b.review()), solved);
+
+  // 앱을 다시 열고 스킨의 이름과 순서를 바꿔도 남아 있다
+  b.builder = Builder::open(&b.dir.path().join("lib"));
+  b.lib.rename("위", "새 이름").unwrap();
+  b.lib.move_to("아래", 0).unwrap();
+  assert_eq!(known(&b.review()), solved);
+
+  // 후보가 달라진 문구만 새 충돌이다. 스킨을 끄면 전에 해결한 대로 돌아온다
+  b.add("셋째", &[(UI, &words("D", "다"))]);
+  assert_eq!(known(&b.review()), [("enUS", None), ("koKR", saved(Some("다"), true))]);
+  b.build().unwrap();
+  b.lib.set_enabled("셋째", false).unwrap();
+  assert_eq!(known(&b.review())[0], solved[0]);
+}
+
+#[test]
+fn tells_apart_identical_entries_in_one_file() {
+  let mut b = setup();
+  let twice = |ko: &str| format!(r#"[{{"id":1,"Key":"a","koKR":"{ko}"}},{{"id":2,"Key":"a","koKR":"{ko}"}}]"#);
+  put_originals(&b, &[(UI, Some(twice("가").as_bytes()))]);
+  b.add("위", &[(UI, &twice("나"))]);
+  b.add("아래", &[(UI, &twice("다"))]);
+  let picks = pick(&b.review(), &[(1, "나", false)]);
+  built(b.make(Some(&picks)).unwrap());
+  assert_eq!(known(&b.review()), [("koKR", saved(None, false)), ("koKR", saved(Some("나"), false))]);
+}
+
+#[test]
+fn restoring_a_mod_with_other_choices_is_stale() {
+  let mut b = setup();
+  put_originals(&b, &[(UI, Some(words("A", "가").as_bytes()))]);
+  b.add("위", &[(UI, &words("A", "나"))]);
+  b.add("아래", &[(UI, &words("A", "다"))]);
+  let r = b.review();
+  for text in ["처음", "다음"] {
+    built(b.make(Some(&pick(&r, &[(0, text, true)]))).unwrap());
+    assert_eq!(b.state(), State::Current);
+  }
+  b.builder.restore().unwrap();
+  assert_eq!((b.read(UI), b.state()), (words("A", "처음"), State::Stale));
+  b.builder.restore().unwrap();
+  assert_eq!((b.read(UI), b.state()), (words("A", "다음"), State::Current));
 }
 
 #[test]
