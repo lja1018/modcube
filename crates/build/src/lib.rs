@@ -508,7 +508,7 @@ impl Builder {
       app: "modcube".into(),
       fingerprint: plan.fingerprint.clone(),
       skins: sources.iter().map(|s| s.name.clone()).collect(),
-      choices: made.iter().map(|(id, s)| (id.clone(), s.text.clone())).collect(),
+      choices: made.saved.iter().map(|(id, s)| (id.clone(), s.text.clone())).collect(),
     };
     if let Err(e) = write_mod(&p.new, &name, &plan, &mark, &ready, cancel, progress) {
       let _ = remove_dir(&p.new);
