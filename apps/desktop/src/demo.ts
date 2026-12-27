@@ -1,4 +1,4 @@
-import type { Backend, Candidate, ModStatus, Originals, Skin } from './backend.ts';
+import type { Backend, Candidate, Cells, ModStatus, Originals, Skin } from './backend.ts';
 
 /** 브라우저에서 화면만 볼 때 쓰는 가짜 보관함. 개발 서버에서만 불러온다 */
 const skin = (name: string, enabled: boolean, description: string, files: number, hasImage = false): Skin => ({
@@ -44,6 +44,27 @@ const originals = (): Originals => ({ current: mod.game && '3.4.95032', missing:
 let built = '';
 let cancelled = false;
 const chosen = () => mod.name + JSON.stringify(skins.filter((s) => s.enabled).map((s) => s.name));
+
+/** 스킨 셋이 부딪히는 곳, 새로 넣은 문구, 긴 글, 모르는 색이 모두 나온다 */
+const words = (): { conflicts: Cells[]; settled: Cells[] } => {
+  const on = skins.filter((s) => s.enabled && s.files === 4).map((s) => s.name);
+  const names = ['빛기둥 예시', ...on];
+  const cell = (key: string, original: string | null, values: (string | null)[], field = 'koKR') => ({ key, field, original, values });
+  const many = Array.from({ length: 440 }, (_, n) => cell(`Unique ${n + 1}`, `검은 혀 ${n + 1}`, [n % 9 === 0 ? `ÿc1검은 혀 ${n + 1}` : null, `ÿc4검은 혀 ${n + 1}`, `ÿc4블랙텅 ${n + 1}`]));
+  const conflicts = [
+    { file: 'local/lng/strings/item-names.json', skins: names, cells: many },
+    {
+      file: 'local/lng/strings/ui.json', skins: names,
+      cells: [
+        cell('StrChatLevel', '레벨 %d', [null, 'ÿc2레벨 %d', '%d 레벨']),
+        cell('NewHelp', null, [null, '첫 줄\n둘째 줄 ÿcU(15~25)ÿc3 저항', '아주 긴 글이 들어 있어도 표가 옆으로 넘치지 않고 아래에서 전체를 볼 수 있는지 확인하는 예시입니다']),
+        cell('Exit', 'Exit', ['Quit', 'Leave', null], 'enUS'),
+      ],
+    },
+  ];
+  const settled = [{ file: 'local/lng/strings/item-names.json', skins: names, cells: Array.from({ length: 65_000 }, (_, n) => cell(`Item ${n + 1}`, `물건 ${n + 1}`, [null, `ÿc2물건 ${n + 1}`, null])) }];
+  return on.length > 1 ? { conflicts, settled } : { conflicts: [], settled: [] };
+};
 
 const imports = new Map<number, Candidate[]>();
 let nextId = 1;
@@ -109,8 +130,11 @@ export const demoBackend: Backend = {
     if (!/^[a-z0-9][\w-]*$/i.test(name)) throw '모드 이름에는 영문, 숫자, -, _ 만 쓸 수 있습니다';
     mod = { ...mod, name };
   },
-  async build(_, onProgress) {
+  settled: async () => words().settled,
+  async build(_, picks, onProgress) {
     cancelled = false;
+    const { conflicts } = words();
+    if (!picks && conflicts.length > 0) return { conflicts: { fingerprint: chosen(), files: conflicts } };
     for (let done = 0; done <= 551; done += 19) {
       onProgress(done, 551);
       await new Promise((r) => setTimeout(r, 60));
@@ -119,7 +143,8 @@ export const demoBackend: Backend = {
     mod = { ...mod, canRestore: built !== '' };
     const newName = built === '';
     built = chosen();
-    return { skins: 3, files: 551, overlapped: 71, merged: 3, conflicts: 452, unmerged: [], millis: 640, newName, keptAs: null };
+    const count = conflicts.reduce((n, f) => n + f.cells.length, 0);
+    return { built: { skins: 3, files: 551, overlapped: 71, merged: 3, conflicts: count, unmerged: [], millis: 640, newName, keptAs: null } };
   },
   async cancelBuild() {
     cancelled = true;
