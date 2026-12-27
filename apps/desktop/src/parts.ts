@@ -89,6 +89,7 @@ function short(v: Json): string {
 export function brief({ kind, value }: Pick<PartConflict['options'][number], 'kind' | 'value'>): string {
   if (kind === 'gone') return '삭제';
   if (kind === 'both') return '모두 적용';
+  if (kind === 'file') return '이 스킨만 적용';
   if (value === null) return '원본 유지';
   const v = JSON.parse(value) as Json;
   return kind === 'edits' && isObject(v) ? Object.entries(v).map(([k, x]) => `${fieldName(k)}: ${short(x)}`).join(' · ') : short(v);

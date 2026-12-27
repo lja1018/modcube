@@ -55,6 +55,8 @@ pub enum PartKind {
   Edits,
   Gone,
   Both,
+  /// 이 스킨의 파일을 통째로 쓴다
+  File,
 }
 
 /// 이 병합이 다루는 파일인지. `rel` 은 `data` 아래의 소문자 경로
@@ -62,9 +64,23 @@ pub fn is_parts(rel: &str) -> bool {
   rel.ends_with(".json") && (rel.starts_with("global/ui/layouts/") || rel.starts_with("hd/"))
 }
 
+/// 지형 파일인지. 충돌한 곳만 골라 섞으면 게임이 꺼질 수 있다
+pub fn is_preset(rel: &str) -> bool {
+  rel.starts_with("hd/env/preset/") && is_parts(rel)
+}
+
+/// `parts` 처럼 합치되, 충돌이 하나라도 있으면 섞지 않고 한 스킨의 파일을 통째로 쓴다. 이때 충돌은 파일에 하나다
+pub fn preset(original: Option<&[u8]>, skins: &[&[u8]], picks: &Picks) -> Result<MergedParts, Broken> {
+  run(original, skins, picks, true)
+}
+
 /// 여러 스킨의 같은 파일을 합친다. `skins` 는 목록 순서대로이고, `picks` 는 몇 번째 충돌인지 → 고른 `PartOption::id`.
 /// `original` 은 게임 원본. 게임에 없는 파일이면 None
 pub fn parts(original: Option<&[u8]>, skins: &[&[u8]], picks: &Picks) -> Result<MergedParts, Broken> {
+  run(original, skins, picks, false)
+}
+
+fn run(original: Option<&[u8]>, skins: &[&[u8]], picks: &Picks, whole: bool) -> Result<MergedParts, Broken> {
   let texts: Vec<&str> = skins.iter().enumerate().map(|(n, s)| text(s, Some(n))).collect::<Result<_, _>>()?;
   let nodes: Vec<Node> = texts.iter().enumerate().map(|(n, t)| read(t).map_err(|line| Broken { skin: Some(n), line })).collect::<Result<_, _>>()?;
   let base_text = match original {
@@ -79,7 +95,27 @@ pub fn parts(original: Option<&[u8]>, skins: &[&[u8]], picks: &Picks) -> Result<
     Settled::Edit(edits) => edits,
     _ => Vec::new(),
   };
+  if whole && !m.conflicts.is_empty() {
+    return Ok(one_file(&base, &nodes, skins, picks));
+  }
   Ok(MergedParts { bytes: apply(base_text, edits), conflicts: m.conflicts })
+}
+
+/// 고른 스킨의 파일을 그대로 쓴다. 원본에서 바꾼 것이 없는 스킨은 고르지 않는다
+fn one_file(base: &Node, nodes: &[Node], skins: &[&[u8]], picks: &Picks) -> MergedParts {
+  let mut options: Vec<PartOption> = Vec::new();
+  let mut last = String::new();
+  for (n, node) in nodes.iter().enumerate().filter(|(_, n)| !same(base, n)) {
+    last = id(node);
+    match options.iter_mut().find(|o| o.id == last) {
+      Some(o) => o.skins.push(n),
+      None => options.push(PartOption { id: last.clone(), kind: PartKind::File, skins: vec![n], value: None }),
+    }
+  }
+  let picked = options.iter().find(|o| Some(&o.id) == picks.get(&0)).or_else(|| options.iter().find(|o| o.id == last));
+  // 내용이 같은 스킨이 여럿이면 아래쪽 것
+  let bytes = picked.and_then(|o| o.skins.last()).map_or_else(Vec::new, |n| skins[*n].to_vec());
+  MergedParts { bytes, conflicts: vec![Part { item: Vec::new(), field: None, options, base: last }] }
 }
 
 /// 원본과 다르게 한 스킨들. 없앴으면 None

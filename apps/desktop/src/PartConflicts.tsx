@@ -9,7 +9,7 @@ type Option = PartConflict['options'][number];
 const NONE: PartChoices = new Map();
 const who = (part: PartConflict, o: Option) =>
   o.kind === 'both' ? (part.options.filter((x) => x.skins.length > 0).length > 2 ? '모두 적용' : '둘 다 적용') : [...(o.kind === 'original' ? ['게임 원본'] : []), ...o.skins].join(', ');
-const where = (part: PartConflict) => [...part.item, ...(part.field === null ? [] : [fieldName(part.field)])].join(' › ') || '파일 전체';
+const where = (part: PartConflict) => [...part.item, ...(part.field === null ? [] : [fieldName(part.field)])].join(' › ') || (part.options.some((o) => o.kind === 'file') ? '지형 전체' : '파일 전체');
 const canBoth = (parts: PartConflict[]) => parts.some((p) => p.options.some((o) => o.id === BOTH));
 
 function Value({ option }: { option: Option }) {

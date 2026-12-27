@@ -40,6 +40,7 @@ test('값을 짧게 보여 준다', () => {
   expect(value([1, 2, 3, 4, 5, 6, 7])).toBe('7개 목록');
   expect(brief({ kind: 'edits', value: '{"scale":{"y":0.4}}' })).toBe('크기: y 0.4');
   expect([brief({ kind: 'gone', value: null }), brief({ kind: 'original', value: null })]).toEqual(['삭제', '원본 유지']);
+  expect(brief({ kind: 'file', value: null })).toBe('이 스킨만 적용');
 });
 
 test('색만 색칸으로 보여 준다', () => {

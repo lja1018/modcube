@@ -169,7 +169,7 @@ const paint = (file: string, kind: number): Picture | null => {
 const partOf = new Map<string, PartConflict['saved']>();
 const partId = (p: PartConflict) => JSON.stringify([p.file, p.item, p.field, p.options.map((o) => o.value).sort()]);
 
-/** 둘 다 넣을 수 있는 곳, 한쪽이 없앤 곳, 색, 스킨 셋이 충돌하는 곳이 모두 나온다 */
+/** 둘 다 넣을 수 있는 곳, 통째로 고르는 지형, 색, 스킨 셋이 충돌하는 곳이 모두 나온다 */
 const partConflicts = (): PartConflict[] => {
   type Option = PartConflict['options'][number];
   const on = skins.filter((s) => s.enabled);
@@ -180,7 +180,7 @@ const partConflicts = (): PartConflict[] => {
     if (options.length < 2) return [];
     const base = options.at(-1)!.id;
     if (both) options.push({ id: 'both', kind: 'both', skins: [], value: null });
-    else options.unshift({ id: 'original', kind: 'original', skins: [], value: text(original) });
+    else if (options[0]!.kind !== 'file') options.unshift({ id: 'original', kind: 'original', skins: [], value: text(original) });
     const at = counts.get(file) ?? 0;
     counts.set(file, at + 1);
     const part: PartConflict = { file, at, item, field, options, base, saved: null };
@@ -195,7 +195,7 @@ const partConflicts = (): PartConflict[] => {
     ...clash('hd/env/weather/vis_event_map.json', ['Desecrated'], 'inTransitionTime', 5, { 30: { kind: 'value', value: 0 }, 32: { kind: 'value', value: 2 } }),
     ...clash('hd/env/weather/vis_event_map.json', ['Desecrated'], 'outTransitionTime', 5, { 30: { kind: 'value', value: 0 }, 32: { kind: 'value', value: 2 } }),
     ...chests.flatMap((c) => Array.from({ length: 8 }, (_, n) => clash(`hd/objects/${c}_${n + 1}.json`, ['vfx'], null, undefined, { 30: effect('light_pillar', -1), 31: effect('sparkle', 0.5) }, true)).flat()),
-    ...Array.from({ length: 66 }, (_, n) => clash('hd/env/preset/act3/travincal/travn.json', [`pillar_stone_${n + 1}`], null, undefined, { 32: { kind: 'edits', value: { scale: { x: 1, y: 0.4, z: 1 } } }, 33: { kind: 'gone' } })).flat(),
+    ...clash('hd/env/preset/act3/travincal/travn.json', [], null, undefined, { 32: { kind: 'file' }, 33: { kind: 'file' } }),
   ];
 };
 

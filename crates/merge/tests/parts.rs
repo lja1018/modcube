@@ -1,4 +1,4 @@
-use modcube_merge::{Broken, MergedParts, PartKind, is_parts, parts};
+use modcube_merge::{Broken, MergedParts, PartKind, is_parts, is_preset, parts, preset};
 use serde_json::{Value, json};
 
 const LAYOUT: &str = r#"{
@@ -91,6 +91,31 @@ fn asks_when_one_removes_what_another_changed() {
   assert_eq!(merge_with(base, &[&low, gone], &[(0, "original")]).bytes, base.as_bytes());
   // 순서를 바꾸면 아래쪽 스킨이 달라진다
   assert_eq!(names(&parse(&merge(base, &[gone, &low]))), ["pillar", "wall"]);
+}
+
+#[test]
+fn a_preset_with_a_conflict_uses_one_whole_file() {
+  let base = r#"[{"id":1,"name":"pillar","y":1.0},{"id":2,"name":"wall","y":1.0},{"id":3,"name":"roof","y":1.0}]"#;
+  let run = |skins: &[&str], picks: &[(usize, &str)]| {
+    let picks = picks.iter().map(|(n, id)| (*n, id.to_string())).collect();
+    preset(Some(base.as_bytes()), &skins.iter().map(|s| s.as_bytes()).collect::<Vec<_>>(), &picks).unwrap()
+  };
+  // 한쪽은 기둥을 낮추고 지붕을 없앴고, 다른 쪽은 기둥과 벽을 없앴다
+  let low = r#"[{"id":1,"name":"pillar","y":0.4},{"id":2,"name":"wall","y":1.0}]"#;
+  let gone = r#"[{"id":3,"name":"roof","y":1.0}]"#;
+  let m = run(&[low, base, gone], &[]);
+  let c = &m.conflicts[0];
+  assert_eq!((m.bytes.as_slice(), m.conflicts.len(), c.item.len(), &c.field), (gone.as_bytes(), 1, 0, &None));
+  assert_eq!(c.options.iter().map(|o| (o.kind, o.skins.as_slice())).collect::<Vec<_>>(), [(PartKind::File, &[0][..]), (PartKind::File, &[2][..])]);
+  assert_eq!(run(&[low, base, gone], &[(0, &c.options[0].id)]).bytes, low.as_bytes());
+  assert_eq!(run(&[low, base, gone], &[(0, "예전에 고른 것")]).bytes, gone.as_bytes());
+
+  // 충돌이 없으면 전처럼 합친다
+  let roof = r#"[{"id":1,"name":"pillar","y":1.0},{"id":2,"name":"wall","y":1.0}]"#;
+  let wall = base.replace("\"wall\",\"y\":1.0", "\"wall\",\"y\":0.5");
+  let m = run(&[roof, &wall], &[]);
+  assert!(m.conflicts.is_empty());
+  assert_eq!(parse(&m), json!([{ "id": 1, "name": "pillar", "y": 1.0 }, { "id": 2, "name": "wall", "y": 0.5 }]));
 }
 
 #[test]
@@ -191,4 +216,6 @@ fn knows_which_files_it_can_merge() {
   for no in ["global/excel/a.json", "local/lng/strings/ui.json", "hd/a.sprite", "global/ui/a.json"] {
     assert!(!is_parts(no), "{no}");
   }
+  assert!(is_preset("hd/env/preset/act3/travincal/travn.json"));
+  assert!(!is_preset("hd/env/vis/a.json") && !is_preset("hd/env/preset/a.model"));
 }
