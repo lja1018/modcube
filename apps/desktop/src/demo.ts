@@ -284,6 +284,8 @@ const contents = (s: Skin): Contents => {
 const imports = new Map<number, Candidate[]>();
 let nextId = 1;
 
+let updateChecks = 0;
+
 export const demoBackend: Backend = {
   async list() {
     const on = skins.filter((s) => s.enabled && WORDS.has(s.files));
@@ -426,6 +428,22 @@ export const demoBackend: Backend = {
   assetSound: async (_, id) => beep(id),
   assetFont: async (_, id) => face(id),
   copy: (text) => navigator.clipboard.writeText(text),
+  ready: async () => '1.0.0',
+  // 처음에는 없음, 직접 누르면 실패, 새 버전 순서로
+  async checkUpdate() {
+    await new Promise((r) => setTimeout(r, 500));
+    // 개발 화면은 켤 때 두 번 검사한다 (StrictMode)
+    const n = ++updateChecks;
+    if (n === 3) throw '연결 실패';
+    return n > 3 ? '1.1.0' : null;
+  },
+  async installUpdate(onProgress) {
+    for (let done = 0; done <= 50; done++) {
+      onProgress(done * 100_000, 5_000_000);
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    location.reload();
+  },
   restoreMod: async () => void (built = '이전'),
   pick: async (what) => (what === 'sound' ? [SAMPLES[soundPick++ % SAMPLES.length]!] : what === 'font' ? [FACES[fontPick++ % FACES.length]!.name] : what === 'game' ? ['C:\\Program Files (x86)\\Diablo II Resurrected'] : what === 'archive' ? ['스킨 하나.mpq', '파일만 든 스킨.zip', '깨진 파일.rar'] : what === 'folder' ? ['여러 버전'] : ['그림.png']),
   onDrop: () => () => {},

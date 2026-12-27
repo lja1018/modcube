@@ -13,6 +13,8 @@ use std::{
 use tauri::{AppHandle, Manager, State, ipc::{Channel, Response}};
 use tauri_plugin_opener::OpenerExt;
 
+mod update;
+
 type Shared<'a> = State<'a, Mutex<Library>>;
 type Making<'a> = State<'a, Mutex<Builder>>;
 type Reply<T> = Result<T, String>;
@@ -133,7 +135,8 @@ fn name_mod(lib: Shared, making: Making, name: &str) -> Reply<()> {
 }
 
 #[tauri::command(async)]
-fn build_mod(lib: Shared, making: Making, originals: State<Mutex<Originals>>, cancel: State<Cancel>, replace_foreign: bool, picks: Option<Picks>, progress: Channel<(usize, usize)>) -> Reply<Made> {
+fn build_mod(lib: Shared, making: Making, originals: State<Mutex<Originals>>, cancel: State<Cancel>, busy: State<update::Busy>, replace_foreign: bool, picks: Option<Picks>, progress: Channel<(usize, usize)>) -> Reply<Made> {
+  let _turn = busy.take()?;
   cancel.0.store(false, Ordering::Relaxed);
   // 비교용 원본을 준비하는 중이면 끝날 때까지 기다린다. 준비에 실패해도 모드는 만든다
   with_originals(&making, &originals, |_, _| Ok(()))?;
@@ -245,12 +248,15 @@ pub fn run() {
     .plugin(tauri_plugin_clipboard_manager::init())
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_opener::init())
+    .plugin(tauri_plugin_updater::Builder::new().build())
     .setup(|app| {
       let root = library_dir(app.handle())?;
       app.manage(Mutex::new(Library::open(&root)?));
       app.manage(Mutex::new(Builder::open(&root)));
       app.manage(Mutex::new(Originals::new(&root)));
       app.manage(Cancel(AtomicBool::new(false)));
+      app.manage(update::Busy::default());
+      app.manage(update::Found::default());
       Ok(())
     })
     .invoke_handler(tauri::generate_handler![
@@ -287,7 +293,10 @@ pub fn run() {
       cancel_build,
       restore_mod,
       prepare_originals,
-      delete_original
+      delete_original,
+      update::app_ready,
+      update::check_update,
+      update::install_update
     ])
     .run(tauri::generate_context!())
     .expect("모드큐브를 시작하지 못했습니다");

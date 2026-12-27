@@ -49,6 +49,12 @@ export interface Backend {
   assetSound(file: string, id: string): Promise<Blob>;
   assetFont(file: string, id: string): Promise<FontData>;
   copy(text: string): Promise<void>;
+  /** 화면이 뜬 것을 알리고 앱 버전을 받는다 */
+  ready(): Promise<string>;
+  /** 새 버전이 있으면 그 버전, 없으면 null */
+  checkUpdate(): Promise<string | null>;
+  /** 찾은 새 버전을 받아 바꾸고 앱을 다시 켠다. `total` 은 모르면 0 */
+  installUpdate(onProgress: (done: number, total: number) => void): Promise<void>;
   /** 고르지 않고 닫으면 빈 목록 */
   pick(what: 'archive' | 'folder' | 'picture' | 'game' | 'sound' | 'font'): Promise<string[]>;
   /** 창에 끌어다 놓은 파일. 돌려준 함수를 부르면 그만 듣는다 */
