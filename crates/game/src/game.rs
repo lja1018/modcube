@@ -21,7 +21,7 @@ impl Game {
   /// 게임 실행 파일과 데이터 폴더가 있는지까지 본다
   pub fn open(dir: &Path) -> Result<Self> {
     if !dir.join(EXE).is_file() || !dir.join("Data").is_dir() {
-      return err(format!("디아블로 2 레저렉션이 설치된 폴더가 아닙니다. D2R.exe 가 있는 폴더를 선택해 주세요 ({})", dir.display()));
+      return err(format!("D2R.exe가 없는 폴더 ({})", dir.display()));
     }
     let info = fs::read_to_string(dir.join(".build.info")).unwrap_or_default();
     Ok(Game { path: dir.to_path_buf(), version: column(&info, "Version"), build: column(&info, "Build Key") })

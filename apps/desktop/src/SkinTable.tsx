@@ -8,7 +8,7 @@ const MENU: [Action, string][] = [
   ['contents', '내용'],
   ['rename', '이름 수정'],
   ['describe', '설명 수정'],
-  ['setPicture', '예시 그림 추가'],
+  ['setPicture', '예시 이미지 추가'],
   ['folder', '폴더 열기'],
 ];
 
@@ -169,7 +169,7 @@ export function SkinTable({ skins, onEnable, onMove, onDelete, onAction }: {
     const names = menu!.skins.map((s) => s.name);
     if (names.length > 1) return [['켜기', () => onEnable(names, true)], ['끄기', () => onEnable(names, false)], [`${names.length}개 삭제`, () => onDelete(names), true]];
     return [
-      ...MENU.map(([action, label]): [string, () => void] => [action === 'setPicture' && one!.hasImage ? '예시 그림 변경' : label, () => onAction(action, one!)]),
+      ...MENU.map(([action, label]): [string, () => void] => [action === 'setPicture' && one!.hasImage ? '예시 이미지 변경' : label, () => onAction(action, one!)]),
       ['삭제', () => onDelete(names), true],
     ];
   };
@@ -191,7 +191,7 @@ export function SkinTable({ skins, onEnable, onMove, onDelete, onAction }: {
         <table className={drag ? 'dragging' : undefined}>
           <thead>
             <tr>
-              <th className="c-on">적용</th>
+              <th className="c-on">사용</th>
               <th className="c-order">순서</th>
               <th className="c-name">이름</th>
               <th>설명</th>
@@ -220,7 +220,7 @@ export function SkinTable({ skins, onEnable, onMove, onDelete, onAction }: {
                 }}
               >
                 <td className="c-on">
-                  <input type="checkbox" aria-label={`${s.name} 적용`} checked={s.enabled} onChange={(e) => onEnable(group(s.name), e.target.checked)} />
+                  <input type="checkbox" aria-label={`${s.name} 사용`} checked={s.enabled} onChange={(e) => onEnable(group(s.name), e.target.checked)} />
                 </td>
                 <td className="c-order">
                   <span className="grip" title="끌어서 순서 변경">
@@ -255,7 +255,7 @@ export function SkinTable({ skins, onEnable, onMove, onDelete, onAction }: {
                   )}
                   {s.overlaps.length > 0 && (
                     <button type="button" className="link" onClick={() => onAction('overlaps', s)}>
-                      {s.overlaps.length}개와 겹침
+                      {s.overlaps.length} 충돌
                     </button>
                   )}
                 </td>

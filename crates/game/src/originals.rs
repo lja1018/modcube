@@ -40,7 +40,7 @@ impl Originals {
   /// 버전이 그대로 파일 이름이 되므로 숫자와 점만 받는다
   fn path(&self, version: &str) -> Result<PathBuf> {
     if !version.starts_with(|c: char| c.is_ascii_digit()) || !version.bytes().all(|c| c.is_ascii_digit() || c == b'.') {
-      return err(format!("알 수 없는 게임 버전입니다: {version}"));
+      return err(format!("알 수 없는 게임 버전: {version}"));
     }
     Ok(self.dir.join(format!("{version}.pack")))
   }
@@ -61,7 +61,7 @@ impl Originals {
         Ok(p) if p.missing() == 0 => return Ok(()),
         Ok(_) => {}
         // 깨진 것을 준비된 것으로 보이지 않게 치운다
-        Err(_) if path.exists() => fs::remove_file(&path).at("깨진 게임 원본 지우기", &path)?,
+        Err(_) if path.exists() => fs::remove_file(&path).at("깨진 게임 원본 삭제", &path)?,
         Err(_) => {}
       }
     }
@@ -111,6 +111,6 @@ impl Originals {
 
   pub fn delete(&self, version: &str) -> Result<()> {
     let path = self.path(version)?;
-    fs::remove_file(&path).at("게임 원본 지우기", &path)
+    fs::remove_file(&path).at("게임 원본 삭제", &path)
   }
 }

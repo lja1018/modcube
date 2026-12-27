@@ -153,12 +153,12 @@ fn to_trash(path: &Path) -> Result<()> {
     // 기본값(Finder)은 자동화 권한을 묻는다
     ctx.set_delete_method(DeleteMethod::NsFileManager);
   }
-  ctx.delete(path).map_err(|e| Error(format!("휴지통으로 보내지 못했습니다: {e}")))
+  ctx.delete(path).map_err(|e| Error(format!("삭제 실패: {e}")))
 }
 
 fn remove_dir(path: &Path) -> Result<()> {
   match fs::remove_dir_all(path) {
-    Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e).at("임시 폴더 지우기", path),
+    Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e).at("임시 폴더 삭제", path),
     _ => Ok(()),
   }
 }
@@ -199,7 +199,7 @@ impl Library {
         if home.exists() {
           (self.discard)(&e.path())?;
         } else {
-          fs::rename(e.path(), &home).at("교체하던 스킨 되돌리기", &home)?;
+          fs::rename(e.path(), &home).at("교체하던 스킨 복원", &home)?;
         }
       }
     }
@@ -263,7 +263,7 @@ impl Library {
 
   fn index(&self, skin: &str) -> Result<usize> {
     let k = name::key(skin);
-    self.items.iter().position(|i| name::key(&i.name) == k).ok_or_else(|| Error(format!("{skin} 스킨을 찾을 수 없습니다. 새로고침을 눌러 주세요")))
+    self.items.iter().position(|i| name::key(&i.name) == k).ok_or_else(|| Error(format!("{skin} 없음. 새로고침 필요")))
   }
 
   fn indexes(&self, skins: &[impl AsRef<str>]) -> Result<HashSet<usize>> {
@@ -273,7 +273,7 @@ impl Library {
   /// 목록에 있는 스킨의 폴더. 화면에서 받은 이름을 그대로 경로로 쓰지 않는다
   pub fn folder(&self, skin: &str) -> Result<PathBuf> {
     let dir = self.skins().join(&self.items[self.index(skin)?].name);
-    if dir.is_dir() { Ok(dir) } else { err(format!("{skin} 폴더가 없어졌습니다. 새로고침을 눌러 주세요")) }
+    if dir.is_dir() { Ok(dir) } else { err(format!("{skin} 없음. 새로고침 필요")) }
   }
 
   pub fn list(&self) -> Result<Vec<Skin>> {
@@ -367,7 +367,7 @@ impl Library {
       return Ok(());
     }
     if self.items.iter().enumerate().any(|(j, o)| j != i && name::key(&o.name) == name::key(&new)) {
-      return err(format!("{new} 스킨이 이미 있습니다"));
+      return err(format!("이미 있는 이름: {new}"));
     }
     let (from, to) = (self.folder(skin)?, self.skins().join(&new));
     fs::rename(&from, &to).at("이름 바꾸기", &from)?;
@@ -390,24 +390,24 @@ impl Library {
   }
 
   pub fn picture(&self, skin: &str) -> Result<Vec<u8>> {
-    let Some(path) = scan::image_in(&self.folder(skin)?) else { return err("예시 그림이 없습니다") };
-    fs::read(&path).at("그림 읽기", &path)
+    let Some(path) = scan::image_in(&self.folder(skin)?) else { return err("예시 이미지 없음") };
+    fs::read(&path).at("이미지 읽기", &path)
   }
 
   pub fn set_picture(&mut self, skin: &str, source: &Path) -> Result<()> {
     let dir = self.folder(skin)?;
     if !scan::is_image(source) {
-      return err("png, jpg, gif, webp, bmp 그림만 넣을 수 있습니다");
+      return err("png, jpg, gif, webp, bmp만 가능");
     }
     let ext = source.extension().unwrap_or_default().to_string_lossy().to_lowercase();
     // 먼저 읽어 둔다. 고른 그림이 지금 예시 그림일 수도 있다
-    let bytes = fs::read(source).at("그림 읽기", source)?;
+    let bytes = fs::read(source).at("이미지 읽기", source)?;
     let (tmp, new) = (dir.join(".image.tmp"), dir.join(format!("image.{ext}")));
-    fs::write(&tmp, bytes).at("그림 저장", &new)?;
+    fs::write(&tmp, bytes).at("이미지 저장", &new)?;
     while let Some(old) = scan::image_in(&dir) {
-      fs::remove_file(&old).at("예전 그림 지우기", &old)?;
+      fs::remove_file(&old).at("이전 이미지 삭제", &old)?;
     }
-    fs::rename(&tmp, &new).at("그림 저장", &new)
+    fs::rename(&tmp, &new).at("이미지 저장", &new)
   }
 
   /// 하나라도 없으면 아무것도 지우지 않는다. 지우다가 실패하면 거기서 멈추고, 이미 지운 스킨은 목록에서도 빠져 있다
@@ -427,7 +427,7 @@ impl Library {
     let real = path.canonicalize().at("파일 열기", path)?;
     let home = self.root.canonicalize().at("보관함 읽기", &self.root)?;
     if real.starts_with(&home) || home.starts_with(&real) {
-      return err("모드큐브가 스킨을 보관하는 폴더는 넣을 수 없습니다");
+      return err("보관 폴더는 추가 불가");
     }
     let id = self.next_id;
     self.next_id += 1;
@@ -468,23 +468,23 @@ impl Library {
 
   /// 고른 후보를 보관함에 넣고 들어간 이름을 돌려준다. 이름이 잘못됐으면 하나도 넣지 않는다
   pub fn import(&mut self, id: u32, choices: &[Choice]) -> Result<Vec<String>> {
-    let Some(p) = self.pending.get(&id) else { return err("이미 추가했거나 취소한 스킨입니다. 다시 넣어 주세요") };
+    let Some(p) = self.pending.get(&id) else { return err("다시 추가해 주세요") };
     let mut plan = Vec::new();
     let mut used = HashSet::new();
     for c in choices {
-      let Some(f) = p.found.get(c.index) else { return err("고른 스킨을 찾을 수 없습니다. 다시 넣어 주세요") };
+      let Some(f) = p.found.get(c.index) else { return err("다시 추가해 주세요") };
       let new = name::validate(&c.name)?;
       if !used.insert(name::key(&new)) {
-        return err(format!("{new} 이름이 겹칩니다. 서로 다른 이름을 써 주세요"));
+        return err(format!("이름 중복: {new}"));
       }
       let old = self.index(&new).ok();
       if old.is_some() && !c.replace {
-        return err(format!("{new} 스킨이 이미 있습니다. 다른 이름을 쓰거나 기존 스킨을 바꾸도록 체크해 주세요"));
+        return err(format!("이미 있는 이름: {new}"));
       }
       plan.push((f, new, old, files_to_copy(f, &c.places)?));
     }
     if plan.is_empty() {
-      return err("추가할 스킨을 선택해 주세요");
+      return err("선택한 스킨 없음");
     }
 
     // 전부 복사해 둔 다음에야 보관함을 바꾼다
@@ -508,9 +508,9 @@ impl Library {
         Some(i) => {
           let name = self.items[i].name.clone();
           let (home, aside) = (self.skins().join(&name), self.skins().join(format!("{OLD}{name}")));
-          fs::rename(&home, &aside).at("예전 스킨 옮기기", &home)?;
-          if let Err(e) = fs::rename(&tmp, &home).at("스킨 넣기", &home) {
-            fs::rename(&aside, &home).at("예전 스킨 되돌리기", &home)?;
+          fs::rename(&home, &aside).at("기존 스킨 옮기기", &home)?;
+          if let Err(e) = fs::rename(&tmp, &home).at("스킨 추가", &home) {
+            fs::rename(&aside, &home).at("기존 스킨 복원", &home)?;
             return Err(e);
           }
           (self.discard)(&aside)?;
@@ -518,7 +518,7 @@ impl Library {
         }
         None => {
           let home = self.skins().join(&new);
-          fs::rename(&tmp, &home).at("스킨 넣기", &home)?;
+          fs::rename(&tmp, &home).at("스킨 추가", &home)?;
           let item = Item::new(new.clone());
           self.update(|items| items.push(item))?;
           done.push(new);
@@ -560,7 +560,7 @@ fn copy_skin(f: &Found, files: &[(PathBuf, String)], replaced: Option<&Path>, de
   }
   if let Some(p) = extra(&f.image, scan::image_in) {
     let ext = p.extension().unwrap_or_default().to_string_lossy().to_lowercase();
-    fs::copy(&p, dest.join(format!("image.{ext}"))).at("예시 그림 복사", &p)?;
+    fs::copy(&p, dest.join(format!("image.{ext}"))).at("예시 이미지 복사", &p)?;
   }
   Ok(())
 }

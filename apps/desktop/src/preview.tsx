@@ -39,7 +39,7 @@ export function usePlayer(onError: (text: string) => void) {
     } catch {
       if (mine !== turn.current) return;
       stop();
-      onError('재생할 수 없습니다');
+      onError('재생 실패');
     }
   };
   return { playing, play, stop };

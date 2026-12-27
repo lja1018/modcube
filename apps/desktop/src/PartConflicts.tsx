@@ -8,7 +8,7 @@ type Option = PartConflict['options'][number];
 
 const NONE: PartChoices = new Map();
 const who = (part: PartConflict, o: Option) =>
-  o.kind === 'both' ? (part.options.filter((x) => x.skins.length > 0).length > 2 ? '모두 적용' : '둘 다 적용') : [...(o.kind === 'original' ? ['게임 원본'] : []), ...o.skins].join(', ');
+  o.kind === 'both' ? '모두 적용' : [...(o.kind === 'original' ? ['게임 원본'] : []), ...o.skins].join(', ');
 const where = (part: PartConflict) => [...part.item, ...(part.field === null ? [] : [fieldName(part.field)])].join(' › ') || (part.options.some((o) => o.kind === 'file') ? '지형 전체' : '파일 전체');
 const canBoth = (parts: PartConflict[]) => parts.some((p) => p.options.some((o) => o.id === BOTH));
 
@@ -52,18 +52,18 @@ export function PartConflicts({ parts, order, history, setHistory, active, busy 
   };
   const apply = ({ choices: next, matched, kept }: ReturnType<typeof chooseParts>, what: string) => {
     if ([...next].some(([k, c]) => choices.get(k)?.id !== c.id)) setHistory([...history, next]);
-    setNote(`${matched}개를 ${what} 변경했습니다.${kept > 0 ? ` 직접 선택한 ${kept}개는 유지했습니다.` : ''}`);
+    setNote(`${what} ${matched}개 적용${kept > 0 ? ` · 직접 선택 ${kept}개 유지` : ''}`);
     list.current?.focus();
   };
-  const all = (some: PartConflict[], skin: string) => apply(chooseParts(some, choices, skin), `'${skin}' 스킨으로`);
-  const both = (some: PartConflict[]) => apply(chooseBoth(some, choices), '모두 적용으로');
+  const all = (some: PartConflict[], skin: string) => apply(chooseParts(some, choices, skin), skin);
+  const both = (some: PartConflict[]) => apply(chooseBoth(some, choices), '모든 스킨 ·');
   const undo = () => {
     setNote('');
     setHistory((all) => (all.length > 1 ? all.slice(0, -1) : all));
   };
   const reset = () => {
     setHistory([...history, NONE]);
-    setNote('초기화했습니다.');
+    setNote('초기화됨');
     list.current?.focus();
   };
   const step = (by: 1 | -1) => {
@@ -75,9 +75,9 @@ export function PartConflicts({ parts, order, history, setHistory, active, busy 
 
   return (
     <div className="tab" hidden={!active}>
-      {mixed && <p><b>새 충돌 {fresh}개를 선택해 주세요.</b> 나머지 {parts.length - fresh}개는 이전 선택을 유지합니다.</p>}
+      {mixed && <p><b>새 충돌 {fresh}</b> · 이전 선택 {parts.length - fresh}</p>}
       <p className="muted">
-        선택하지 않으면 아래쪽 스킨으로 적용합니다.
+        기본: 아래쪽 스킨
       </p>
       <div className="filters">
         <input ref={find} type="search" className="name" aria-label="찾기" placeholder="찾기" value={query} onChange={(e) => setQuery(e.target.value)} />

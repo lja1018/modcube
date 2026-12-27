@@ -52,7 +52,7 @@ export function AssetConflicts({ assets: raw, order, history, setHistory, active
   const all = (some: Asset[], skin: string) => {
     const { choices: next, matched, kept } = chooseImages(some, choices, skin);
     if ([...next].some(([f, c]) => choices.get(f)?.id !== c.id)) setHistory([...history, next]);
-    setNote(`${matched}개를 '${skin}'${skin === CUSTOM ? '으로' : ' 스킨으로'} 변경했습니다.${kept > 0 ? ` 직접 선택한 ${kept}개는 유지했습니다.` : ''}`);
+    setNote(`${skin} ${matched}개 적용${kept > 0 ? ` · 직접 선택 ${kept}개 유지` : ''}`);
     list.current?.focus();
   };
   const undo = () => {
@@ -61,7 +61,7 @@ export function AssetConflicts({ assets: raw, order, history, setHistory, active
   };
   const reset = () => {
     setHistory([...history, NONE]);
-    setNote('초기화했습니다.');
+    setNote('초기화됨');
     list.current?.focus();
   };
   const step = (by: 1 | -1) => {
@@ -72,9 +72,9 @@ export function AssetConflicts({ assets: raw, order, history, setHistory, active
 
   return (
     <div className="tab" hidden={!active}>
-      {mixed && <p><b>새 충돌 {fresh}개를 선택해 주세요.</b> 나머지 {assets.length - fresh}개는 이전 선택을 유지합니다.</p>}
+      {mixed && <p><b>새 충돌 {fresh}</b> · 이전 선택 {assets.length - fresh}</p>}
       <p className="muted">
-        선택하지 않으면 직접 지정한 파일, 없으면 아래쪽 스킨으로 적용합니다.
+        기본: 직접 지정, 없으면 아래쪽 스킨
       </p>
       <div className="filters">
         <button type="button" disabled={busy || history.length === 1} onClick={undo}>되돌리기</button>

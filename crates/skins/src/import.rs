@@ -103,7 +103,7 @@ fn unpack_inside(top: &Path, staging: &Path, known: Known) -> Result<Vec<Skipped
       Err(e) => skipped.push(Skipped::one(rel.clone(), e.to_string())),
     }
     if source != from {
-      fs::remove_file(&source).at("임시 파일 지우기", &source)?;
+      fs::remove_file(&source).at("임시 파일 삭제", &source)?;
       continue;
     }
     // mpq 옆이나 바깥에 있는 설명과 그림도 찾을 수 있게 같은 자리에 둔다
@@ -182,14 +182,14 @@ fn scan_folders(tops: &[&Path], title: &str, skipped: Vec<Skipped>, known: Known
     }
     if let Some(s) = skipped.first() {
       let more = if skipped.len() > 1 { format!(" (외 {}건)", skipped.len() - 1) } else { String::new() };
-      return err(format!("mpq 에서 스킨 파일을 꺼내지 못했습니다. {}: {}{more}", s.name, s.reason));
+      return err(format!("mpq 읽기 실패: {} {}{more}", s.name, s.reason));
     }
     if files.is_empty() {
-      return err("비어 있습니다. 안에 파일이 하나도 없습니다");
+      return err("파일 없음");
     }
     let shown: Vec<_> = files.iter().take(5).map(|(_, rel)| rel.as_str()).collect();
     let more = if files.len() > shown.len() { format!(" 외 {}개", files.len() - shown.len()) } else { String::new() };
-    return err(format!("스킨이 아닌 것 같습니다. 스킨에 있어야 할 hd, global, local 폴더가 없고, 게임 파일과 이름이 같은 파일도 없습니다. 들어 있는 파일: {}{more}", shown.join(", ")));
+    return err(format!("스킨 파일 없음. 들어 있는 파일: {}{more}", shown.join(", ")));
   }
   let single = roots.len() == 1;
   let title = strip_mpq(title);
@@ -221,8 +221,8 @@ pub(crate) fn open(path: &Path, staging: &Path, known: Known) -> Result<Opened> 
       unpack_inside(staging, staging, known)?
     }
     Kind::Mpq => mpq::extract(path, staging, known)?,
-    Kind::Rar | Kind::SevenZip => return err("rar, 7z 파일은 바로 넣을 수 없습니다. 압축을 푼 뒤 그 폴더를 넣어 주세요"),
-    Kind::Unknown => return err("zip, mpq 파일이나 폴더만 넣을 수 있습니다"),
+    Kind::Rar | Kind::SevenZip => return err("rar, 7z 미지원. 압축 풀고 폴더로 추가"),
+    Kind::Unknown => return err("zip, mpq, 폴더만 가능"),
   };
   let stem = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or(full);
   scan_folders(&[staging], &stem, skipped, known)

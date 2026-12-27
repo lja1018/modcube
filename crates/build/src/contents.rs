@@ -56,7 +56,7 @@ const RUNE_SOUNDS: &str = "룬 소리";
 const RUNE_ICONS: &str = "룬 아이콘";
 const TABLES: &str = "게임 수치 표";
 /// 알아보기 쉬운 종류부터. 나머지는 이름순으로 뒤에 둔다
-const FIRST: [&str; 9] = [RUNE_ICONS, RUNE_SOUNDS, WORDS, "아이템 아이콘", "화면 그림", "화면 배치", "소리", "글꼴", TABLES];
+const FIRST: [&str; 9] = [RUNE_ICONS, RUNE_SOUNDS, WORDS, "아이템 아이콘", "화면 이미지", "화면 배치", "소리", "글꼴", TABLES];
 /// (그림 파일 이름, 화면에 보일 이름)
 const RUNE_NAMES: [(&str, &str); RUNES as usize] = [
   ("el", "엘"), ("eld", "엘드"), ("tir", "티르"), ("nef", "네프"), ("eth", "에드"), ("ith", "아이드"), ("tal", "탈"), ("ral", "랄"), ("ort", "오르트"),
@@ -69,7 +69,7 @@ const RUNE_NAMES: [(&str, &str); RUNES as usize] = [
 const FOLDERS: [(&str, &str); 41] = [
   ("hd/global/ui/items/misc/rune/", RUNE_ICONS),
   ("hd/global/ui/items/", "아이템 아이콘"),
-  ("hd/global/ui/", "화면 그림"),
+  ("hd/global/ui/", "화면 이미지"),
   ("hd/global/sfx/", "소리"),
   ("global/sfx/", "소리"),
   ("hd/ui/fonts/", "글꼴"),
@@ -85,11 +85,11 @@ const FOLDERS: [(&str, &str); 41] = [
   ("hd/objects/env_wood/", "나무 물건"),
   ("hd/objects/env_organic/", "시체·둥지"),
   ("hd/objects/env_manmade/", "생활 소품"),
-  ("hd/objects/destructibles/", "파괴 가능 물건"),
+  ("hd/objects/destructibles/", "부서지는 물건"),
   ("hd/objects/doors/", "문"),
   ("hd/objects/", "기타 물건"),
   ("global/dataversionbuild.txt", "게임 버전 정보"),
-  ("global/ui/", "옛날 그래픽 화면 그림"),
+  ("global/ui/", "옛날 그래픽 화면 이미지"),
   ("hd/global/video/", "영상"),
   ("hd/env/special/", "기타 지형"),
   ("hd/env/foliage/", "{막} 나무·풀"),
@@ -107,7 +107,7 @@ const FOLDERS: [(&str, &str); 41] = [
   ("hd/character/", "캐릭터"),
   ("hd/shaders/", "셰이더"),
   ("global/tiles/", "옛날 그래픽 지형"),
-  ("hd/global/textures/", "화면 효과 그림"),
+  ("hd/global/textures/", "화면 효과 이미지"),
 ];
 
 /// (지형 폴더, 화면에 보일 이름)

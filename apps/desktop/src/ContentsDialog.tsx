@@ -55,7 +55,7 @@ export function ContentsDialog({ backend, name, run, onClose }: {
           {p.word ? <>{p.word.original !== null && <><span className="muted"><GameText text={p.word.original} /> → </span></>}<GameText text={p.word.text} /></> : p.name}
         </span>
       </label>
-      {p.added && <small className="muted">스킨 전용</small>}
+      {p.added && <small className="muted">게임에 없음</small>}
       {p.kind === 'sound' && (
         <button type="button" aria-label={`${p.name} 듣기`} onClick={() => void player.play(p.id, () => backend.partSound(name, p.id))}>
           {player.playing === p.id ? '정지' : '듣기'}
@@ -101,19 +101,19 @@ export function ContentsDialog({ backend, name, run, onClose }: {
 
   return (
     <Dialog title={`${name}`} size="full" onClose={onClose}>
-      <p className="muted">체크를 끄면 모드에서 제외합니다.</p>
+      <p className="muted">체크를 끄면 제외</p>
       <div className="filters">
         <input type="search" className="name" aria-label="찾기" placeholder="찾기" value={query} onChange={(e) => setQuery(e.target.value)} />
         <button type="button" disabled={gone.length === 0} onClick={() => exclude(gone, false)}>모두 선택</button>
       </div>
-      {contents?.needsOriginal && <p className="warn">게임 원본이 없어 문구를 하나씩 제외할 수 없습니다. 게임 폴더를 먼저 선택해 주세요.</p>}
+      {contents?.needsOriginal && <p className="warn">문구별 제외는 게임 원본 필요. 게임 폴더를 선택해 주세요.</p>}
       {error && <p className="err" role="alert">{error}</p>}
       <div className="scroller contents">
         {shown.map(section)}
         {!contents && !error && <p className="muted none">불러오는 중…</p>}
         {contents && shown.length === 0 && <p className="muted none">{finding ? '검색 결과 없음' : '파일 없음'}</p>}
       </div>
-      {risky > 0 && <p className="warn" style={{ margin: '10px 0 0' }}>스킨이 새로 추가한 파일이나 문구 {risky.toLocaleString()}개를 제외했습니다. 스킨이 깨져 보이면 다시 체크해 주세요.</p>}
+      {risky > 0 && <p className="warn" style={{ margin: '10px 0 0' }}>게임에 없는 파일·문구 {risky.toLocaleString()}개 제외. 스킨이 깨질 수 있습니다.</p>}
       <div className="actions">
         <span className="muted" role="status">{gone.length > 0 ? `${gone.length.toLocaleString()}개 제외됨` : ''}</span>
         <button type="button" className="primary" onClick={onClose}>닫기</button>

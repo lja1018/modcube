@@ -26,19 +26,19 @@ fn forbidden(c: char) -> bool {
 pub(crate) fn validate(raw: &str) -> Result<String> {
   let name = nfc(raw.trim());
   if name.is_empty() {
-    return err("이름을 입력해 주세요");
+    return err("이름 없음");
   }
   if name.chars().count() > MAX_LEN {
-    return err(format!("이름은 {MAX_LEN}자까지 쓸 수 있습니다"));
+    return err(format!("이름은 최대 {MAX_LEN}자"));
   }
   if let Some(c) = name.chars().find(|c| forbidden(*c)) {
-    return if c.is_control() { err("이름에 쓸 수 없는 글자가 있습니다") } else { err(format!("이름에 {c} 는 쓸 수 없습니다")) };
+    return if c.is_control() { err("사용할 수 없는 글자") } else { err(format!("이름에 {c} 사용 불가")) };
   }
   if name.starts_with('.') || name.ends_with('.') {
-    return err("이름의 처음과 끝에는 마침표를 쓸 수 없습니다");
+    return err("처음과 끝에 마침표 사용 불가");
   }
   if reserved(&name) {
-    return err(format!("Windows 에서 쓸 수 없는 이름입니다: {name}"));
+    return err(format!("Windows에서 사용할 수 없는 이름: {name}"));
   }
   Ok(name)
 }

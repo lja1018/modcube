@@ -157,7 +157,7 @@ fn reads_files_by_their_place_in_the_game() {
   assert_eq!(s.read("hd/ui/a.sprite").unwrap().unwrap(), b"SPa1");
   assert!(s.read("hd/none.json").unwrap().is_none());
   assert!(s.read("hd/locked.json").unwrap_err().to_string().contains("암호"));
-  assert!(s.read("hd/absent.json").unwrap_err().to_string().contains("받아지지 않은"));
+  assert!(s.read("hd/absent.json").unwrap_err().to_string().contains("다운로드 안 된"));
 }
 
 #[test]

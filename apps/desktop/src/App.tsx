@@ -105,7 +105,7 @@ export function App({ backend }: { backend: Backend }) {
             if (!ready) continue;
             setChecking(file);
             inspection = await backend.inspect(path);
-            if (inspection.needsGame) throw '게임 파일 목록을 읽지 못했습니다. 앱을 껐다 켜고 다시 추가해 주세요';
+            if (inspection.needsGame) throw '게임 파일 목록 읽기 실패. 앱을 다시 켜 주세요';
           }
           setChecking('');
           await new Promise<void>((done) => setAsking({ inspection, done }));
@@ -150,7 +150,7 @@ export function App({ backend }: { backend: Backend }) {
     await run(async () => {
       names = await backend.commit(inspection.id, choices);
     });
-    say(names.length === 1 ? `${names[0]} 스킨을 추가했습니다` : `스킨 ${names.length}개를 추가했습니다`);
+    say(names.length === 1 ? `${names[0]} 추가됨` : `스킨 ${names.length}개 추가됨`);
     done();
   };
 
@@ -189,7 +189,7 @@ export function App({ backend }: { backend: Backend }) {
           설정
         </button>
         <span className="muted" role="status">
-          {checking ? `${checking} 확인 중…` : skins && skins.length > 0 && `스킨 ${skins.length}개 중 ${skins.filter((s) => s.enabled).length}개 적용`}
+          {checking ? `${checking} 확인 중…` : skins && skins.length > 0 && `사용 ${skins.filter((s) => s.enabled).length} / ${skins.length}`}
         </span>
       </header>
 
@@ -208,9 +208,9 @@ export function App({ backend }: { backend: Backend }) {
 
       {skins?.length === 0 && (
         <main className="empty">
-          <p>스킨이 없습니다.</p>
+          <p>스킨 없음</p>
           <p className="muted">
-            zip, mpq, 폴더를 끌어다 놓으세요.
+            zip, mpq, 폴더 끌어다 놓기
           </p>
         </main>
       )}

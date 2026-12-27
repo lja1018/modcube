@@ -2,7 +2,7 @@ use modcube_skins::{Error, Result};
 
 /// 게임 파일의 내용이 형식과 다를 때
 pub(crate) fn broken(what: &str) -> Error {
-  Error(format!("게임 파일을 읽을 수 없습니다. 게임이 업데이트 중이면 끝난 뒤 다시 해 주세요 ({what})"))
+  Error(format!("게임 파일 읽기 실패. 업데이트 중이면 끝난 뒤 다시 시도 ({what})"))
 }
 
 /// 범위를 벗어나면 앱이 꺼지지 않고 오류가 된다

@@ -8,7 +8,7 @@ import { OriginalsLine, useMissing, type OriginalsState } from './Originals.tsx'
 const STATE: Record<ModStatus['state'], string> = {
   none: '모드 없음',
   current: '최신 상태',
-  stale: '변경 사항 있음. 모드를 다시 만들어 주세요',
+  stale: '변경 사항 있음',
   foreign: '같은 이름의 다른 모드가 있음',
 };
 
@@ -75,7 +75,7 @@ export function BuildPanel({ backend, status, on, run, say, chooseGame, onBusy, 
       setReview(null);
       const result = made.built;
       const seconds = (result.millis / 1000).toFixed(1);
-      say(`스킨 ${result.skins}개로 모드 생성 완료 (${seconds}초)${overlapText(result)}`);
+      say(`모드 완성 (${seconds}초) · 스킨 ${result.skins}${overlapText(result)}`);
       if (result.newName || result.keptAs || result.unmerged.length > 0) setBuilt(result);
     });
     // 고르던 창이 있으면 그 안에 알려서 고른 것을 잃지 않게 한다. 직접 취소한 것은 오류가 아니다
@@ -88,14 +88,14 @@ export function BuildPanel({ backend, status, on, run, say, chooseGame, onBusy, 
     backend.cancelBuild().catch((e) => say(String(e), true));
   };
 
-  const copyOption = () => backend.copy(option).then(() => say('실행 옵션을 복사했습니다'), (e) => say(String(e), true));
+  const copyOption = () => backend.copy(option).then(() => say('복사됨'), (e) => say(String(e), true));
 
   return (
     <section className="build lines" aria-label="모드 만들기">
       {!game && (
         <div className="line">
           <span className="label">게임 폴더</span>
-          <span className="warn">디아블로 2 레저렉션 폴더를 선택해 주세요</span>
+          <span className="warn">디아블로 2 레저렉션 폴더 선택</span>
           <button type="button" className="push" aria-label="게임 폴더 선택" onClick={() => chooseGame().catch((e) => say(String(e), true))}>
             선택
           </button>
@@ -129,14 +129,14 @@ export function BuildPanel({ backend, status, on, run, say, chooseGame, onBusy, 
             <progress aria-label="모드 만들기 진행" max={progress.total || 1} value={progress.done} />
             <span className="muted">{progress.total > 0 ? `파일 ${progress.total}개 중 ${progress.done}개` : '준비 중…'}</span>
             <button type="button" onClick={stop}>
-              취소
+              중단
             </button>
           </>
         ) : (
           <>
             <span className={state === 'stale' || state === 'foreign' ? 'warn' : 'muted'}>{game && STATE[state]}</span>
             {status.canRestore && (
-              <button type="button" className="push" onClick={() => void attempt(() => backend.restoreMod().then(() => say('이전 모드로 복원했습니다')))}>
+              <button type="button" className="push" onClick={() => void attempt(() => backend.restoreMod().then(() => say('이전 모드 복원됨')))}>
                 이전 모드 복원
               </button>
             )}
@@ -156,12 +156,12 @@ export function BuildPanel({ backend, status, on, run, say, chooseGame, onBusy, 
         <Dialog title="확인" onClose={() => setAsking(false)}>
           {state === 'foreign' && (
             <p>
-              <b>{status.name}</b> 모드가 이미 있습니다. 기존 모드는 다른 이름으로 보관합니다.
+              <b>{status.name}</b> 모드가 이미 있습니다. 기존 모드는 이름을 바꿔 보관합니다.
             </p>
           )}
           {risky.length > 0 && (
             <p>
-              <b>{risky.join(', ')}</b> 스킨은 게임 수치를 바꿉니다. 캐릭터에 영향이 있을 수 있으니 세이브 폴더를 백업해 주세요.
+              게임 수치 변경: <b>{risky.join(', ')}</b>. 캐릭터가 바뀔 수 있으니 세이브를 백업하세요.
             </p>
           )}
           <div className="actions">
@@ -190,7 +190,7 @@ export function BuildPanel({ backend, status, on, run, say, chooseGame, onBusy, 
       )}
 
       {built && (
-        <Dialog title="모드를 만들었습니다" onClose={() => setBuilt(null)}>
+        <Dialog title="모드 완성" onClose={() => setBuilt(null)}>
           {built.keptAs && (
             <p>
               기존 모드는 <b>mods\{built.keptAs}</b> 폴더에 보관했습니다.
@@ -199,7 +199,7 @@ export function BuildPanel({ backend, status, on, run, say, chooseGame, onBusy, 
           {built.unmerged.length > 0 && (
             <>
               <p>
-                파일 {built.unmerged.reduce((n, u) => n + u.files.length, 0)}개는 합치지 못해 아래쪽 스킨만 적용했습니다.
+                병합 실패 {built.unmerged.reduce((n, u) => n + u.files.length, 0)}개 · 아래쪽 스킨 적용
               </p>
               <ul>
                 {built.unmerged.map(({ reason, files }) => (
@@ -214,7 +214,7 @@ export function BuildPanel({ backend, status, on, run, say, chooseGame, onBusy, 
           )}
           {built.newName && (
             <>
-              <p>배틀넷에 실행 옵션을 넣어야 적용됩니다.</p>
+              <p>배틀넷 실행 옵션</p>
               <ol>
                 <li>
                   <code>{option}</code>{' '}
@@ -226,7 +226,7 @@ export function BuildPanel({ backend, status, on, run, say, chooseGame, onBusy, 
                 <li>플레이 버튼 옆 톱니바퀴 → 게임 설정</li>
                 <li>추가 명령줄 인수 체크 → 붙여넣기</li>
               </ol>
-              <p className="muted">모드 이름을 바꾸면 다시 넣어 주세요.</p>
+              <p className="muted">모드 이름을 바꾸면 다시 입력</p>
             </>
           )}
           <div className="actions">

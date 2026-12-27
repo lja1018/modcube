@@ -47,7 +47,7 @@ export function DeleteDialog({ names, onDelete, onClose }: { names: string[]; on
   return (
     <Dialog title="스킨 삭제" onClose={onClose}>
       <p>
-        {names.length === 1 ? <><b>{names[0]}</b> 스킨을</> : `스킨 ${names.length}개를`} 삭제할까요? 휴지통에서 복구할 수 있습니다.
+        {names.length === 1 ? <><b>{names[0]}</b></> : `스킨 ${names.length}개`} 삭제할까요? 휴지통으로 이동합니다.
       </p>
       {names.length > 1 && <ul className="overlaps">{names.map((n) => <li key={n}>{n}</li>)}</ul>}
       <div className="actions">
@@ -64,9 +64,9 @@ export function DeleteDialog({ names, onDelete, onClose }: { names: string[]; on
 
 export function OverlapDialog({ skin, onClose }: { skin: Skin; onClose: () => void }) {
   return (
-    <Dialog title="겹치는 스킨" onClose={onClose}>
+    <Dialog title="충돌" onClose={onClose}>
       <p>
-        <b>{skin.name}</b> 스킨과 같은 파일을 바꾸는 스킨입니다. 아래쪽 스킨이 우선합니다.
+        <b>{skin.name}</b> · 아래쪽 스킨 우선
       </p>
       <ul className="overlaps">
         {skin.overlaps.map((o) => (
@@ -118,7 +118,7 @@ export function PictureDialog({ name, load, onChange, onClose }: {
       {error ? (
         <p className="err" role="alert">{error}</p>
       ) : (
-        url && <img src={url} alt={`${name} 예시`} onError={() => setError('그림을 열 수 없습니다')} />
+        url && <img src={url} alt={`${name} 예시`} onError={() => setError('이미지 열기 실패')} />
       )}
       <div className="actions">
         <button

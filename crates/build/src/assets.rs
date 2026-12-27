@@ -152,7 +152,7 @@ impl<T> Options<T> {
     let clash = all.len() > 1;
     let wanted = picks.filter(|_| clash).and_then(|p| p.get(&file)).map_or(&base, |p| &p.id);
     let Some(n) = all.iter().position(|(o, _)| o.id == *wanted) else {
-      return if all.is_empty() { Ok(None) } else { err("선택하는 동안 스킨의 소리나 글꼴이 바뀌었습니다. 모드 만들기를 다시 눌러 주세요") };
+      return if all.is_empty() { Ok(None) } else { err("스킨이나 게임이 바뀌었습니다. 다시 만들어 주세요") };
     };
     if clash {
       conflicts.push(AssetConflict { file, rune, options: all.iter().map(|(o, _)| o.clone()).collect(), base, saved: None });
@@ -255,7 +255,7 @@ fn sounds<'m>(layers: &[Layer], store: &Store, game: &dyn Fn() -> &'m Merger, pi
         break;
       }
       // 고른 것이 없으면 전처럼 아래쪽 스킨의 것이 그대로 들어간다
-      return if must { err("룬 소리를 바꾸려면 게임 원본이 필요합니다. 잠시 후 다시 눌러 주세요") } else { Ok(()) };
+      return if must { err("게임 원본 필요. 잠시 후 다시 시도") } else { Ok(()) };
     };
     write_rows(&mut misc, &mut sounds, &wanted)?;
     for (name, t) in [("misc.txt", misc), ("sounds.txt", sounds)] {
@@ -284,7 +284,7 @@ fn named(wanted: &[(u32, String, Voice)]) -> Vec<(String, Vec<u32>, &Voice)> {
 
 /// 룬의 드랍 소리 칸만 바꾸고, 새 소리를 소리 표의 맨 뒤에 붙인다
 fn write_rows(misc: &mut Table, sounds: &mut Table, wanted: &[(u32, String, Voice)]) -> Result<()> {
-  let broken = || Error("룬 소리 표의 모양이 달라 바꾸지 못했습니다".into());
+  let broken = || Error("룬 소리 변경 실패".into());
   for (name, runes, v) in named(wanted) {
     for rune in runes {
       if !misc.set(&code(rune), "dropsound", &name) {

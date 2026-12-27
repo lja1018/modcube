@@ -66,13 +66,13 @@ fn folder(raw: &str) -> Result<String> {
   let parts: Vec<&str> = raw.split(['/', '\\']).map(str::trim).filter(|p| !p.is_empty()).collect();
   let parts = if parts.first().is_some_and(|p| p.eq_ignore_ascii_case("data")) { &parts[1..] } else { &parts[..] };
   if !parts.first().is_some_and(|p| scan::GAME_DIRS.contains(&p.to_lowercase().as_str())) {
-    return err(format!("넣을 폴더는 hd, global, local 중 하나로 시작해야 합니다: {raw}"));
+    return err(format!("hd, global, local로 시작: {raw}"));
   }
   let mut out = Vec::new();
   for p in parts {
     match name::validate(p) {
       Ok(p) => out.push(p.to_lowercase()),
-      Err(_) => return err(format!("폴더에 쓸 수 없는 이름이 있습니다: {raw}")),
+      Err(_) => return err(format!("잘못된 폴더 이름: {raw}")),
     }
   }
   Ok(out.join("/"))
@@ -81,18 +81,18 @@ fn folder(raw: &str) -> Result<String> {
 /// 파일마다 고른 폴더로 `(파일 번호, 게임 안 경로)` 를 만든다. 폴더가 없는 파일은 뺀다
 pub(crate) fn targets(files: &[Loose], places: &[Option<String>]) -> Result<Vec<(usize, String)>> {
   if files.len() != places.len() {
-    return err("넣을 자리를 모두 정하지 않았습니다. 다시 넣어 주세요");
+    return err("다시 추가해 주세요");
   }
   let (mut out, mut used) = (Vec::new(), HashSet::new());
   for (i, (f, place)) in files.iter().zip(places).enumerate() {
     let Some(place) = place else { continue };
     let to = format!("{}/{}", folder(place)?, split(&f.name).1);
     if !used.insert(name::key(&to)) {
-      return err(format!("같은 자리에 들어갈 파일이 둘 이상입니다. 하나만 선택해 주세요: {to}"));
+      return err(format!("중복 파일: {to}"));
     }
     out.push((i, to));
   }
-  if out.is_empty() { err("넣을 파일이 하나도 없습니다. 파일을 넣을 폴더를 정해 주세요") } else { Ok(out) }
+  if out.is_empty() { err("추가할 파일 없음") } else { Ok(out) }
 }
 
 #[cfg(test)]

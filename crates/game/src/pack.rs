@@ -96,7 +96,7 @@ fn write(game: &Storage, tmp: &Path) -> Result<Prepared> {
     Ok(())
   })?;
   if slots.is_empty() {
-    return err(format!("게임 원본을 하나도 읽지 못했습니다. {}", failed.first().map_or("", |f| f.1.as_str())));
+    return err(format!("게임 원본 읽기 실패: {}", failed.first().map_or("", |f| f.1.as_str())));
   }
 
   let mut table = ZlibEncoder::new(Vec::new(), Compression::fast());
@@ -123,7 +123,7 @@ impl Pack {
   pub fn open(path: &Path) -> Result<Self> {
     let mut file = File::open(path).at("게임 원본 열기", path)?;
     let len = file.metadata().at("게임 원본 열기", path)?.len();
-    let bad = || Error(format!("보관해 둔 게임 원본이 깨졌습니다 ({})", path.display()));
+    let bad = || Error(format!("게임 원본 손상 ({})", path.display()));
     let start = len.checked_sub(TAIL as u64).ok_or_else(bad)?;
     let mut tail = [0; TAIL];
     file.seek(SeekFrom::Start(start)).and_then(|_| file.read_exact(&mut tail)).at("게임 원본 읽기", path)?;
