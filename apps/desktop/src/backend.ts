@@ -20,6 +20,8 @@ export interface Backend {
   build(replaceForeign: boolean, picks: Picks | null, onProgress: (done: number, total: number) => void): Promise<{ built: Built } | { conflicts: Review }>;
   /** 충돌 없이 합쳐지는 글자 */
   settled(): Promise<Cells[]>;
+  /** 충돌한 이미지를 이 스킨의 것으로. 읽지 못하는 이미지면 null */
+  image(file: string, skin: string): Promise<Picture | null>;
   cancelBuild(): Promise<void>;
   restoreMod(): Promise<void>;
   /** 지금 게임 버전의 비교용 원본이 없으면 만든다. 다른 일과 같이 해도 된다 */
@@ -100,6 +102,8 @@ export interface Built {
   merged: number;
   /** 여러 스킨이 같은 곳을 다르게 바꿔 하나를 골라 넣은 곳 */
   conflicts: number;
+  /** 여러 스킨이 다르게 바꿔 하나를 골라 넣은 이미지 */
+  images: number;
   /** 합치지 못한 파일. 이유가 같은 것끼리 모여 있다 */
   unmerged: { reason: string; files: string[] }[];
   millis: number;
@@ -116,6 +120,29 @@ export interface Review {
   files: Cells[];
   /** 전에 해결한 충돌. `Cells.file` → 몇 번째 충돌인지. 없는 것은 새 충돌이다. 그냥 둔 곳은 `text` 가 null */
   saved: Record<string, Record<number, { text: string | null; hand: boolean }>>;
+  images: ImageConflict[];
+}
+
+/** 여러 스킨이 다르게 바꾼 이미지 하나. 고해상도와 저해상도 파일은 하나로 묶는다 */
+export interface ImageConflict {
+  /** `data` 아래의 상대 경로 */
+  file: string;
+  /** 목록 순서대로. 내용이 같은 스킨은 하나로 묶는다. `bytes` 는 파일 크기의 합 */
+  options: { id: string; skins: string[]; bytes: number }[];
+  /** 고르지 않으면 들어가는 것. 가장 아래쪽 스킨의 것이다 */
+  base: string;
+  /** 전에 해결한 방법. 새 충돌이면 null 이고, 그냥 둔 곳은 `id` 가 null */
+  saved: { id: string | null; hand: boolean } | null;
+}
+
+/** 버튼 이미지는 눌렸을 때 같은 여러 장이 옆으로 이어져 있다 */
+export interface Picture {
+  width: number;
+  height: number;
+  /** 옆으로 이어진 장수 */
+  frames: number;
+  /** RGBA */
+  pixels: Uint8ClampedArray<ArrayBuffer>;
 }
 
 /** 파일 하나에서 스킨들이 바꾼 곳 */
@@ -131,6 +158,8 @@ export interface Picks {
   fingerprint: string;
   /** `Cells.file` → `Cells.cells` 의 몇 번째 → 넣을 글자. `hand` 는 하나씩 직접 고르거나 쓴 것 */
   files: Record<string, Record<number, { text: string; hand: boolean }>>;
+  /** `ImageConflict.file` → 고른 `options` 의 `id` */
+  images: Record<string, { id: string; hand: boolean }>;
 }
 
 export interface Choice {

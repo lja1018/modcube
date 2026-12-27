@@ -124,6 +124,12 @@ fn settled_words(lib: Shared, making: Making) -> Reply<Vec<Cells>> {
   with_both(&lib, &making, |l, b| b.settled(l))
 }
 
+/// 읽지 못하는 이미지면 빈 내용
+#[tauri::command(async)]
+fn conflict_image(making: Making, file: &str, skin: &str) -> Reply<Response> {
+  making.lock().unwrap_or_else(|e| e.into_inner()).image(file, skin).map(Response::new).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn cancel_build(cancel: State<Cancel>) {
   cancel.0.store(true, Ordering::Relaxed);
@@ -200,6 +206,7 @@ pub fn run() {
       name_mod,
       build_mod,
       settled_words,
+      conflict_image,
       cancel_build,
       restore_mod,
       prepare_originals,

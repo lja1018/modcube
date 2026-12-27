@@ -1,4 +1,4 @@
-use modcube_build::{Builder, Built, Made, Pick, Picks, Review, Saved, State};
+use modcube_build::{Builder, Built, ImagePick, Made, Pick, Picks, Review, Saved, State};
 use modcube_skins::{Choice, Library, Result};
 use std::{
   fs,
@@ -268,7 +268,7 @@ fn asks_about_conflicts_before_making_anything() {
 /// 첫 파일의 충돌에서 고른 것
 fn pick(r: &Review, all: &[(usize, &str, bool)]) -> Picks {
   let picked = all.iter().map(|(n, text, hand)| (*n, Pick { text: text.to_string(), hand: *hand })).collect();
-  Picks { fingerprint: r.fingerprint.clone(), files: [(r.files[0].file.clone(), picked)].into() }
+  Picks { fingerprint: r.fingerprint.clone(), files: [(r.files[0].file.clone(), picked)].into(), ..Picks::default() }
 }
 
 fn saved(text: Option<&str>, hand: bool) -> Option<Saved> {
@@ -374,6 +374,93 @@ fn says_why_a_file_could_not_be_merged() {
   assert_eq!((b.read(UI), b.read(broken)), ("[ ]".into(), "[]".into()));
 }
 
+const RUNE: &str = "hd/ui/rune/el.sprite";
+const RUNE_LOW: &str = "hd/ui/rune/el.lowend.sprite";
+
+/// (파일, 고르는 스킨, 직접 골랐는지)
+fn pick_images(r: &Review, all: &[(&str, &str, bool)]) -> Picks {
+  let id = |file: &str, skin: &str| r.images.iter().find(|i| i.file == file).unwrap().options.iter().find(|o| o.skins.iter().any(|s| s == skin)).unwrap().id.clone();
+  let images = all.iter().map(|(file, skin, hand)| (file.to_string(), ImagePick { id: id(file, skin), hand: *hand })).collect();
+  Picks { fingerprint: r.fingerprint.clone(), images, ..Picks::default() }
+}
+
+#[test]
+fn asks_which_image_to_use_and_keeps_both_sizes_together() {
+  let mut b = setup();
+  b.add("위", &[(RUNE, "보라"), ("hd/ui/same.sprite", "같음"), ("hd/ui/solo.sprite", "혼자")]);
+  b.add("가운데", &[("HD/ui/rune/EL.sprite", "보라"), ("hd/x.bin", "1")]);
+  b.add("아래", &[(RUNE, "붉은색"), (RUNE_LOW, "작은 붉은색"), ("hd/ui/same.sprite", "같음"), ("hd/x.bin", "2")]);
+  let r = b.review();
+  assert!(!b.mods().join("modcube").exists());
+  let [i] = r.images.as_slice() else { panic!("{r:?}") };
+  assert_eq!((i.file.as_str(), i.options.iter().map(|o| o.skins.join(",")).collect::<Vec<_>>()), (RUNE, vec!["위,가운데".to_string(), "아래".into()]));
+  assert_eq!((&i.base, i.saved.is_none()), (&i.options[1].id, true));
+
+  let made = b.build().unwrap();
+  assert_eq!((made.images, made.overlapped, made.files), (1, 2, 5));
+  assert_eq!((b.read(RUNE), b.read(RUNE_LOW)), ("붉은색".into(), "작은 붉은색".into()));
+
+  let r = b.review();
+  built(b.make(Some(&pick_images(&r, &[(RUNE, "위", true)]))).unwrap());
+  assert_eq!((b.read(RUNE), b.read("hd/ui/same.sprite"), b.read("hd/ui/solo.sprite")), ("보라".into(), "같음".into(), "혼자".into()));
+  assert!(!b.mods().join("modcube/modcube.mpq/data").join(RUNE_LOW).exists(), "다른 스킨의 저해상도 그림을 섞지 않는다");
+  assert_eq!(b.state(), State::Current);
+}
+
+#[test]
+fn does_not_ask_when_only_the_low_size_is_missing() {
+  let mut b = setup();
+  b.add("위", &[(RUNE, "1"), (RUNE_LOW, "2")]);
+  b.add("아래", &[(RUNE, "1")]);
+  assert_eq!(built(b.make(None).unwrap()).files, 2);
+  assert_eq!(b.read(RUNE_LOW), "2");
+}
+
+#[test]
+fn remembers_images_until_they_change() {
+  let mut b = setup();
+  b.add("위", &[(RUNE, "보라")]);
+  b.add("아래", &[(RUNE, "붉은색")]);
+  let r = b.review();
+  built(b.make(Some(&pick_images(&r, &[(RUNE, "위", true)]))).unwrap());
+
+  b.builder = Builder::open(&b.dir.path().join("lib"));
+  b.lib.rename("위", "새 이름").unwrap();
+  b.lib.move_to("새 이름", 1).unwrap();
+  let r = b.review();
+  let old = r.images[0].saved.clone().unwrap();
+  assert_eq!((old.id.as_ref(), old.hand), (Some(&r.images[0].options[1].id), true));
+
+  b.add("셋째", &[(RUNE, "초록")]);
+  assert!(b.review().images[0].saved.is_none(), "후보가 늘면 새 충돌이다");
+  b.lib.set_enabled("셋째", false).unwrap();
+  assert!(b.review().images[0].saved.is_some());
+}
+
+#[test]
+fn refuses_images_picked_before_the_skins_changed() {
+  let mut b = setup();
+  b.add("위", &[(RUNE, "보라")]);
+  b.add("아래", &[(RUNE, "붉은색")]);
+  let r = b.review();
+  let mut picks = pick_images(&r, &[(RUNE, "위", true)]);
+  picks.images.get_mut(RUNE).unwrap().id = "없음".into();
+  assert!(b.make(Some(&picks)).unwrap_err().to_string().contains("바뀌었습니다"));
+  assert!(!b.mods().join("modcube").exists());
+}
+
+#[test]
+fn previews_the_images_in_conflict() {
+  let mut b = setup();
+  let pixels = |c: &str| format!("SPa1\x1f\0\0\0\x01\0\0\0\x01\0\0\0\0\0\0\0\x01\0\0\0{}{c}", "\0".repeat(16));
+  b.add("위", &[(RUNE, &pixels("rgba"))]);
+  b.add("아래", &[(RUNE, "그림이 아님")]);
+  assert!(b.builder.image(RUNE, "위").is_err());
+  b.review();
+  assert_eq!(b.builder.image(RUNE, "위").unwrap(), b"\x01\0\0\0\x01\0\0\0\x01\0\0\0rgba");
+  assert_eq!(b.builder.image(RUNE, "아래").unwrap(), b"");
+}
+
 /// 실제 스킨으로 시간을 잰다. 게임의 `strings` 폴더를 MODCUBE_STRINGS 로 주면 합치는 시간까지 잰다:
 /// MODCUBE_REAL=<폴더> cargo test --release -p modcube-build -- --ignored --nocapture
 #[test]
@@ -399,7 +486,15 @@ fn builds_real_skins() {
     println!("{what} {} {:?}", work(), t.elapsed());
   };
   time("충돌", &mut || match b.make(None).unwrap() {
-    Made::Conflicts(r) => r.files.iter().map(|f| f.cells.len()).sum(),
+    Made::Conflicts(r) => {
+      println!("이미지 {}", r.images.len());
+      for i in &r.images {
+        for o in &i.options {
+          assert!(!b.builder.image(&i.file, &o.skins[0]).unwrap().is_empty(), "{}", i.file);
+        }
+      }
+      r.files.iter().map(|f| f.cells.len()).sum()
+    }
     Made::Built(_) => 0,
   });
   time("자동으로 합친 곳", &mut || b.builder.settled(&b.lib).unwrap().iter().map(|f| f.cells.len()).sum());

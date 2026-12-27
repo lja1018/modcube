@@ -1,5 +1,11 @@
+use crate::images::{self, Image, ImageFile};
 use modcube_skins::{IoContext, Result, Source, key};
-use std::{collections::HashMap, fs, path::PathBuf, time::UNIX_EPOCH};
+use std::{
+  collections::{BTreeMap, HashMap},
+  fs, 
+  path::PathBuf,
+  time::UNIX_EPOCH,
+};
 
 pub(crate) struct Item {
   /// `data` 아래의 상대 경로
@@ -18,6 +24,8 @@ pub(crate) enum From {
 pub(crate) struct Plan {
   /// 합칠 파일, 그다음 큰 파일부터. 여러 코어로 나눌 때 마지막에 큰 것 하나만 남지 않게
   pub files: Vec<Item>,
+  /// 여러 스킨에 있는 그림. 내용을 비교하고 고른 뒤에 `files` 에 넣는다
+  pub images: Vec<Image>,
   /// 여러 스킨에 있지만 합칠 수 없어 아래쪽 스킨의 것을 쓰는 파일
   pub overlapped: usize,
   pub risky: Vec<String>,
@@ -37,6 +45,12 @@ impl Fnv {
     for b in bytes {
       self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3);
     }
+  }
+
+  /// 이어 붙인 자리가 달라도 같아 보이지 않게 길이를 함께 넣는다
+  pub fn add_part(&mut self, part: &str) {
+    self.add(&(part.len() as u64).to_le_bytes());
+    self.add(part.as_bytes());
   }
 }
 
@@ -61,17 +75,25 @@ impl Plan {
     }
     let mut all: Vec<_> = found.into_iter().collect();
     all.sort_unstable();
+    let mut shared_images: BTreeMap<String, bool> = BTreeMap::new();
+    for (k, places) in &all {
+      if let Some(group) = images::group(k) {
+        *shared_images.entry(group).or_default() |= places.len() > 1;
+      }
+    }
+    let mut groups: BTreeMap<String, BTreeMap<usize, Vec<ImageFile>>> = BTreeMap::new();
     let mut hash = Fnv::new();
     let mut files = Vec::with_capacity(all.len());
     let mut overlapped = 0;
     for (k, places) in all {
       let shared = places.len() > 1;
       let merge = shared && modcube_merge::is_strings(&k);
-      overlapped += usize::from(shared && !merge);
+      let image = images::group(&k).filter(|g| shared_images[g]);
+      overlapped += usize::from(shared && !merge && image.is_none());
       hash.add(k.as_bytes());
       hash.add(&[0]);
-      // 합친 파일은 겹친 스킨 모두와 순서, 비교한 원본에 따라 달라진다. 나머지는 아래쪽 스킨의 것만 본다
-      let used = if merge { &places[..] } else { &places[places.len() - 1..] };
+      // 합친 파일은 겹친 스킨 모두와 순서, 비교한 원본에 따라, 겹친 그림은 고른 스킨에 따라 달라진다. 나머지는 아래쪽 스킨의 것만 본다
+      let used = if merge || image.is_some() { &places[..] } else { &places[places.len() - 1..] };
       let (mut size, mut parts) = (0, Vec::with_capacity(used.len()));
       for (n, rel) in used {
         let from = sources[*n].dir.join(rel);
@@ -80,7 +102,17 @@ impl Plan {
         hash.add(&meta.len().to_le_bytes());
         hash.add(&time.to_le_bytes());
         size += meta.len();
-        parts.push((sources[*n].name.clone(), from));
+        if let Some(group) = &image {
+          // 저해상도 파일 이름(`x.lowend.sprite`)이 고해상도(`x.sprite`)보다 앞에 오므로 고해상도를 앞에 끼운다
+          let same = groups.entry(group.clone()).or_default().entry(*n).or_default();
+          let at = if k == *group { 0 } else { same.len() };
+          same.insert(at, ImageFile { rel: rel.to_string(), path: from, size: meta.len() });
+        } else {
+          parts.push((sources[*n].name.clone(), from));
+        }
+      }
+      if image.is_some() {
+        continue;
       }
       if merge {
         hash.add(b"merge");
@@ -89,8 +121,27 @@ impl Plan {
       let from = if merge { From::Merge(parts) } else { From::Copy(parts.remove(0).1) };
       files.push(Item { rel: places[places.len() - 1].1.to_string(), from, size });
     }
-    files.sort_by_key(|f| (matches!(f.from, From::Copy(_)), std::cmp::Reverse(f.size)));
-    Ok(Plan { files, overlapped, risky, fingerprint: format!("{:016x}", hash.0) })
+    let images = groups
+      .into_iter()
+      .map(|(group, skins)| {
+        let high = skins.values().rev().flatten().find(|f| key(&f.rel) == group);
+        let file = high.or(skins.values().next_back().and_then(|f| f.first())).map_or(group.clone(), |f| f.rel.clone());
+        Image { file, skins: skins.into_iter().map(|(n, files)| (sources[n].name.clone(), files)).collect() }
+      })
+      .collect();
+    let mut plan = Plan { files, images, overlapped, risky, fingerprint: format!("{:016x}", hash.0) };
+    plan.sort();
+    Ok(plan)
+  }
+
+  /// 그림에서 고른 파일을 더한다
+  pub fn add(&mut self, items: Vec<Item>) {
+    self.files.extend(items);
+    self.sort();
+  }
+
+  fn sort(&mut self) {
+    self.files.sort_by_key(|f| (matches!(f.from, From::Copy(_)), std::cmp::Reverse(f.size)));
   }
 
   /// 합칠 파일과 그 파일이 있는 스킨들
