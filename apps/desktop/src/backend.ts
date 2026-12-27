@@ -114,6 +114,8 @@ export interface Review {
   /** `Picks` 에 그대로 돌려준다 */
   fingerprint: string;
   files: Cells[];
+  /** 전에 해결한 충돌. `Cells.file` → 몇 번째 충돌인지. 없는 것은 새 충돌이다. 그냥 둔 곳은 `text` 가 null */
+  saved: Record<string, Record<number, { text: string | null; hand: boolean }>>;
 }
 
 /** 파일 하나에서 스킨들이 바꾼 곳 */
@@ -127,8 +129,8 @@ export interface Cells {
 
 export interface Picks {
   fingerprint: string;
-  /** `Cells.file` → `Cells.cells` 의 몇 번째 → 넣을 글자 */
-  files: Record<string, Record<number, string>>;
+  /** `Cells.file` → `Cells.cells` 의 몇 번째 → 넣을 글자. `hand` 는 하나씩 직접 고르거나 쓴 것 */
+  files: Record<string, Record<number, { text: string; hand: boolean }>>;
 }
 
 export interface Choice {

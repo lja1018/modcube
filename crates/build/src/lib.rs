@@ -4,11 +4,14 @@
 //! 여러 스킨에 있는 문자열 파일은 게임 원본과 비교해 합치고, 그 밖의 같은 파일은 아래쪽 스킨의 것을 쓴다.
 //! 작업용 폴더 `mods/.modcube/` 안에 다 만든 뒤 이름만 바꿔 넣으므로, 실패하거나 취소해도 쓰던 모드는 그대로다.
 
+mod choices;
 mod merging;
 mod plan;
 
+pub use choices::Saved;
 pub use modcube_game::Game;
 
+use choices::{Choices, Used};
 use merging::{Merger, Outcome};
 use modcube_game::Originals;
 use modcube_merge::Cell;
@@ -53,6 +56,9 @@ struct Marker {
   app: String,
   fingerprint: String,
   skins: Vec<String>,
+  /// 충돌에서 고른 것. 이전 모드로 되돌렸을 때 지금 저장된 것과 다른지 본다
+  #[serde(default)]
+  choices: Used,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -62,7 +68,7 @@ pub enum State {
   None,
   /// 지금 고른 스킨 그대로 들어 있다
   Current,
-  /// 만든 뒤 스킨이 바뀌었다
+  /// 만든 뒤 스킨이 바뀌었거나, 충돌에서 고른 것이 저장된 것과 다르다
   Stale,
   /// 다른 곳에서 만든 모드가 같은 이름을 쓰고 있다
   Foreign,
@@ -120,6 +126,8 @@ pub struct Review {
   /// 고르는 사이에 스킨이 바뀌었는지 볼 때 쓴다. `Picks` 에 그대로 돌려준다
   pub fingerprint: String,
   pub files: Vec<Cells>,
+  /// 전에 해결한 충돌. `Cells::file` → 몇 번째 충돌인지. 없는 것은 새 충돌이다
+  pub saved: HashMap<String, HashMap<usize, Saved>>,
 }
 
 /// 파일 하나에서 스킨들이 바꾼 곳
@@ -137,13 +145,21 @@ pub struct Cells {
 pub struct Picks {
   pub fingerprint: String,
   /// `Cells::file` → 그 파일에서 고른 값. 고르지 않은 곳은 아래쪽 스킨의 것을 쓴다
-  pub files: HashMap<String, modcube_merge::Picks>,
+  pub files: HashMap<String, HashMap<usize, Pick>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Pick {
+  pub text: String,
+  /// 하나씩 직접 고르거나 쓴 것
+  pub hand: bool,
 }
 
 pub struct Builder {
   file: PathBuf,
   originals: Originals,
   settings: Settings,
+  choices: Choices,
 }
 
 /// 한 이름의 모드가 쓰는 폴더들. 모두 `mods` 안이라 이름 바꾸기만으로 옮겨진다
@@ -263,7 +279,7 @@ impl Builder {
     if settings.game.is_none() {
       settings.game = modcube_game::find();
     }
-    Builder { file, originals: Originals::new(root), settings }
+    Builder { file, originals: Originals::new(root), settings, choices: Choices::open(root) }
   }
 
   fn update(&mut self, change: impl FnOnce(&mut Settings)) -> Result<()> {
@@ -301,7 +317,7 @@ impl Builder {
     if let Some(g) = &game {
       let p = Places::new(&g.path, &self.settings.name);
       state = match marker(&p.home) {
-        Some(m) if m.fingerprint == plan.fingerprint => State::Current,
+        Some(m) if m.fingerprint == plan.fingerprint && self.choices.matches(&m.choices) => State::Current,
         Some(_) => State::Stale,
         None if p.home.exists() => State::Foreign,
         None => State::None,
@@ -316,7 +332,7 @@ impl Builder {
     game.version.as_deref().filter(|v| self.originals.has(v))
   }
 
-  /// 충돌이 있는데 `picks` 가 없으면 만들지 않고 충돌 목록을 돌려준다.
+  /// 충돌이 있는데 `picks` 가 없으면 만들지 않고 충돌 목록을 전에 해결한 방법과 함께 돌려준다. 고른 것은 모드가 만들어졌을 때만 저장한다.
   /// `progress` 는 (끝낸 파일, 전체 파일). `replace_foreign` 은 다른 곳에서 만든 같은 이름의 모드를 옮겨 두고 만들지
   pub fn build(
     &mut self,
@@ -352,11 +368,19 @@ impl Builder {
     }
     let Merging { ready, merged, conflicts, unmerged } = merge_all(&plan, &merger, picks, cancel)?;
     if picks.is_none() && !conflicts.is_empty() {
-      return Ok(Made::Conflicts(Review { fingerprint: plan.fingerprint, files: conflicts }));
+      let saved = self.choices.known(&conflicts);
+      return Ok(Made::Conflicts(Review { fingerprint: plan.fingerprint, files: conflicts, saved }));
     }
+    let made = choices::made(&conflicts, picks);
 
     remove_dir(&p.new)?;
-    if let Err(e) = write_mod(&p.new, &name, &plan, &sources.iter().map(|s| s.name.clone()).collect::<Vec<_>>(), &ready, cancel, progress) {
+    let mark = Marker {
+      app: "modcube".into(),
+      fingerprint: plan.fingerprint.clone(),
+      skins: sources.iter().map(|s| s.name.clone()).collect(),
+      choices: made.iter().map(|(id, s)| (id.clone(), s.text.clone())).collect(),
+    };
+    if let Err(e) = write_mod(&p.new, &name, &plan, &mark, &ready, cancel, progress) {
       let _ = remove_dir(&p.new);
       return Err(e);
     }
@@ -377,6 +401,7 @@ impl Builder {
         let _ = p.keep_aside();
       }
     }
+    self.choices.save(made)?;
     let new_name = self.settings.built.as_ref() != Some(&name);
     if new_name {
       self.update(|s| s.built = Some(name))?;
@@ -454,13 +479,14 @@ fn cells(f: &Item, parts: &[(String, PathBuf)], cells: Vec<Cell>) -> Cells {
 
 /// 겹친 파일을 모두 합쳐 둔다. 디스크에는 아무것도 쓰지 않는다
 fn merge_all(plan: &Plan, merger: &Merger, picks: Option<&Picks>, cancel: &AtomicBool) -> Result<Merging> {
-  let (none, items) = (modcube_merge::Picks::new(), plan.merges().collect::<Vec<_>>());
+  let items: Vec<_> = plan.merges().collect();
   let (mut out, mut unmerged) = (Merging::default(), BTreeMap::<String, Vec<String>>::new());
   each(
     &items,
     cancel,
     |(f, parts)| {
-      let (size, bytes, outcome) = merger.make(&f.rel, parts, picks.and_then(|p| p.files.get(&f.rel)).unwrap_or(&none))?;
+      let picked = picks.and_then(|p| p.files.get(&f.rel)).into_iter().flatten().map(|(n, p)| (*n, p.text.clone())).collect();
+      let (size, bytes, outcome) = merger.make(&f.rel, parts, &picked)?;
       unchanged(f, size)?;
       Ok((*f, *parts, bytes, outcome))
     },
@@ -493,7 +519,7 @@ fn write_mod(
   dest: &Path,
   name: &str,
   plan: &Plan,
-  skins: &[String],
+  mark: &Marker,
   ready: &HashMap<String, Vec<u8>>,
   cancel: &AtomicBool,
   progress: &mut dyn FnMut(usize, usize),
@@ -521,7 +547,6 @@ fn write_mod(
   // savepath "../" = 모드 없이 하던 캐릭터를 그대로 쓴다
   let info = mpq.join("modinfo.json");
   fs::write(&info, json(serde_json::json!({ "name": name, "savepath": "../" }))).at("모드 정보 쓰기", &info)?;
-  let mark = Marker { app: "modcube".into(), fingerprint: plan.fingerprint.clone(), skins: skins.to_vec() };
   let path = dest.join(MARKER);
   fs::write(&path, json(serde_json::to_value(mark).map_err(|e| Error(e.to_string()))?)).at("모드 정보 쓰기", &path)
 }

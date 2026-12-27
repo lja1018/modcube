@@ -26,10 +26,14 @@ pub(crate) struct Plan {
 }
 
 /// 저장해 두고 비교하므로 Rust 버전에 따라 바뀔 수 있는 표준 해시를 쓰지 않는다 (FNV-1a)
-struct Fnv(u64);
+pub(crate) struct Fnv(pub u64);
 
 impl Fnv {
-  fn add(&mut self, bytes: &[u8]) {
+  pub fn new() -> Self {
+    Fnv(0xcbf2_9ce4_8422_2325)
+  }
+
+  pub fn add(&mut self, bytes: &[u8]) {
     for b in bytes {
       self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3);
     }
@@ -57,7 +61,7 @@ impl Plan {
     }
     let mut all: Vec<_> = found.into_iter().collect();
     all.sort_unstable();
-    let mut hash = Fnv(0xcbf2_9ce4_8422_2325);
+    let mut hash = Fnv::new();
     let mut files = Vec::with_capacity(all.len());
     let mut overlapped = 0;
     for (k, places) in all {

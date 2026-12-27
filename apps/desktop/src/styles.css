@@ -120,15 +120,26 @@ dialog.full > :not(.scroller) { flex-shrink: 0; }
 .conflicts { min-height: 80px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
 .conflicts th { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conflicts .c-key { width: 200px; }
+.conflicts .c-skins { width: 200px; }
+.conflicts .c-result { width: 170px; }
 .conflicts tbody tr { cursor: default; touch-action: auto; }
-.conflicts td { height: 34px; padding: 2px 8px; white-space: nowrap; }
+.conflicts td { height: 56px; padding: 3px 8px; white-space: nowrap; }
 .conflicts tr.focused { background: var(--accent-bg); }
-.conflicts td button { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: left; padding: 3px 8px; border-color: transparent; background: none; }
-.conflicts td button[aria-pressed='true'] { border-color: var(--accent); background: var(--panel); }
+/* 좁은 칸이라 두 줄까지만 보이고, 나머지는 마우스를 올리면 보인다 */
+.conflicts .sides { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 12px; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
+.options { display: grid; grid-auto-rows: 43px; gap: 6px; }
+.option { min-width: 0; display: grid; align-content: center; padding: 3px 10px; text-align: left; line-height: 1.4; }
+.conflicts td button.option { padding: 3px 10px; background: none; }
+.option small { color: var(--muted); font-size: 11px; }
+.option > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.option small::before { content: '○ '; }
+button.option[aria-pressed='true'] small::before { content: '● '; color: var(--accent); }
+.conflicts td button.option[aria-pressed='true'] { border-color: var(--accent); background: var(--panel); }
 /* 지금 줄이 강조되므로 표 전체에는 테두리를 두르지 않는다 */
 .conflicts:focus { outline: none; }
 .conflicts:focus tr.focused td:first-child { box-shadow: inset 3px 0 var(--accent); }
 .conflicts td button { scroll-margin: 40px 8px; }
+.conflicts .fresh { margin-right: 6px; padding: 1px 6px; border-radius: 4px; background: var(--accent); color: var(--bg); font-size: 11px; }
 .conflicts .none { padding: 16px; margin: 0; }
 .detail { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; height: 132px; margin-top: 10px; }
 .detail > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; }
