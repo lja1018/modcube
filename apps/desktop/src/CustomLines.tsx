@@ -6,11 +6,10 @@ import { freeRange, rangeText, RUNES, runeName } from './runes.ts';
 
 const FONTS = ['kodia', 'irisl', 'blizzardglobaltcunicode'];
 
-/** 직접 지정한 룬 소리와 글꼴. 모드 만들기 칸에 한 줄씩 보이고, 창을 열어 바꾼다 */
-export function CustomLines({ backend, custom, busy, run }: {
+/** 직접 지정한 룬 소리와 글꼴. 설정에 한 줄씩 보이고, 창을 열어 바꾼다 */
+export function CustomLines({ backend, custom, run }: {
   backend: Backend;
   custom: Custom;
-  busy: boolean;
   /** 차례를 지켜 실행하고 상태를 다시 받는다 */
   run: (work?: () => Promise<unknown>) => Promise<void>;
 }) {
@@ -22,12 +21,12 @@ export function CustomLines({ backend, custom, busy, run }: {
       <div className="line">
         <span className="label">룬 소리</span>
         <span className={sounds.length > 0 ? 'path' : 'path muted'} title={text}>{text || '없음'}</span>
-        <button type="button" className="push" aria-label="룬 소리 변경" disabled={busy} onClick={() => setOpen('sound')}>변경</button>
+        <button type="button" className="push" aria-label="룬 소리 변경" onClick={() => setOpen('sound')}>변경</button>
       </div>
       <div className="line">
         <span className="label">글꼴</span>
         <span className={font ? 'path' : 'path muted'}>{font ? font.name : '없음'}</span>
-        <button type="button" className="push" aria-label="글꼴 변경" disabled={busy} onClick={() => setOpen('font')}>변경</button>
+        <button type="button" className="push" aria-label="글꼴 변경" onClick={() => setOpen('font')}>변경</button>
       </div>
       {open === 'sound' && <SoundDialog backend={backend} sounds={sounds} run={run} onClose={() => setOpen(null)} />}
       {open === 'font' && <FontDialog backend={backend} font={font} run={run} onClose={() => setOpen(null)} />}

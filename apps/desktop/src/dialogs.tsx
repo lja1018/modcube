@@ -43,12 +43,13 @@ export function TextDialog({ title, label, value, onSave, onClose }: {
   );
 }
 
-export function DeleteDialog({ name, onDelete, onClose }: { name: string; onDelete: () => void; onClose: () => void }) {
+export function DeleteDialog({ names, onDelete, onClose }: { names: string[]; onDelete: () => void; onClose: () => void }) {
   return (
     <Dialog title="스킨 삭제" onClose={onClose}>
       <p>
-        <b>{name}</b> 스킨을 삭제할까요? 휴지통에서 복구할 수 있습니다.
+        {names.length === 1 ? <><b>{names[0]}</b> 스킨을</> : `스킨 ${names.length}개를`} 삭제할까요? 휴지통에서 복구할 수 있습니다.
       </p>
+      {names.length > 1 && <ul className="overlaps">{names.map((n) => <li key={n}>{n}</li>)}</ul>}
       <div className="actions">
         <button type="button" autoFocus onClick={onClose}>
           취소

@@ -2,9 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { Backend, Built, ModStatus, Picks, Review } from './backend.ts';
 import { overlapText } from './built-text.ts';
 import { ConflictDialog } from './ConflictDialog.tsx';
-import { CustomLines } from './CustomLines.tsx';
 import { Dialog } from './Dialog.tsx';
-import { OriginalsLine, type OriginalsState } from './Originals.tsx';
+import { OriginalsLine, useMissing, type OriginalsState } from './Originals.tsx';
 
 const STATE: Record<ModStatus['state'], string> = {
   none: '모드 없음',
@@ -13,7 +12,7 @@ const STATE: Record<ModStatus['state'], string> = {
   foreign: '같은 이름의 다른 모드가 있음',
 };
 
-export function BuildPanel({ backend, status, on, run, say, originals }: {
+export function BuildPanel({ backend, status, on, run, say, chooseGame, onBusy, originals }: {
   backend: Backend;
   status: ModStatus;
   /** 켜진 스킨을 목록 순서대로 */
@@ -21,6 +20,9 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
   /** 차례를 지켜 실행하고 목록과 상태를 다시 받는다 */
   run: (work?: () => Promise<unknown>) => Promise<void>;
   say: (text: string, bad?: boolean) => void;
+  /** 게임 폴더가 아니면 던진다 */
+  chooseGame: () => Promise<boolean>;
+  onBusy: (busy: boolean) => void;
   originals: OriginalsState;
 }) {
   const { game, state, risky } = status;
@@ -34,8 +36,10 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
   const option = ` -mod ${status.name} -txt`;
   const busy = progress !== null;
   const cancelled = useRef(false);
+  const missing = useMissing(originals);
 
   useEffect(() => setName(status.name), [status.name]);
+  useEffect(() => onBusy(busy), [busy, onBusy]);
 
   const attempt = (work: () => Promise<unknown>) => run(work).catch((e) => say(String(e), true));
 
@@ -50,15 +54,6 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
       setName(status.name);
       say(String(e), true);
       return false;
-    }
-  };
-
-  const chooseGame = async () => {
-    try {
-      const [path] = await backend.pick('game');
-      if (path !== undefined) await run(() => backend.chooseGame(path));
-    } catch (e) {
-      say(String(e), true);
     }
   };
 
@@ -96,23 +91,17 @@ export function BuildPanel({ backend, status, on, run, say, originals }: {
   const copyOption = () => backend.copy(option).then(() => say('실행 옵션을 복사했습니다'), (e) => say(String(e), true));
 
   return (
-    <section className="build" aria-label="모드 만들기">
-      <CustomLines backend={backend} custom={status.custom} busy={busy} run={run} />
-      <div className="line">
-        <span className="label">게임 폴더</span>
-        {game ? (
-          <span className="path" title={game.path}>
-            {game.path}
-            {game.version && <span className="muted"> · {game.version}</span>}
-          </span>
-        ) : (
+    <section className="build lines" aria-label="모드 만들기">
+      {!game && (
+        <div className="line">
+          <span className="label">게임 폴더</span>
           <span className="warn">디아블로 2 레저렉션 폴더를 선택해 주세요</span>
-        )}
-        <button type="button" className="push" aria-label="게임 폴더 선택" disabled={busy} onClick={() => void chooseGame()}>
-          {game ? '변경' : '선택'}
-        </button>
-      </div>
-      {game && <OriginalsLine state={originals} />}
+          <button type="button" className="push" aria-label="게임 폴더 선택" onClick={() => chooseGame().catch((e) => say(String(e), true))}>
+            선택
+          </button>
+        </div>
+      )}
+      {game && missing && <OriginalsLine state={originals} />}
       <div className="line">
         <label className="label" htmlFor="mod-name">
           모드 이름

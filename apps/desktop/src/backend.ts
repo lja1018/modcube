@@ -3,14 +3,14 @@ import type { FontData } from './preview.tsx';
 /** 화면이 쓰는 파일 처리. 앱에서는 Tauri(`tauri.ts`), 브라우저 개발에서는 가짜 자료(`demo.ts`)가 들어온다 */
 export interface Backend {
   list(): Promise<Skin[]>;
-  enable(name: string, enabled: boolean): Promise<void>;
-  /** `to` 는 옮긴 뒤의 자리 (0 이 맨 위) */
-  move(name: string, to: number): Promise<void>;
+  enable(names: string[], enabled: boolean): Promise<void>;
+  /** 목록 순서대로 한데 모아 옮긴다. `to` 는 나머지 중 몇 개가 그 위에 오는지 (0 이 맨 위) */
+  move(names: string[], to: number): Promise<void>;
   rename(name: string, newName: string): Promise<void>;
   describe(name: string, description: string): Promise<void>;
   picture(name: string): Promise<Blob>;
   setPicture(name: string, path: string): Promise<void>;
-  remove(name: string): Promise<void>;
+  remove(names: string[]): Promise<void>;
   openFolder(name: string): Promise<void>;
   /** 스킨이 바꾸는 것 */
   contents(name: string): Promise<Contents>;

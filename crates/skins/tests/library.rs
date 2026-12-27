@@ -190,7 +190,7 @@ fn replacing_keeps_place_state_and_missing_extras() {
   for n in ["가", "나", "다"] {
     b.add(n, "hd/a");
   }
-  b.lib.set_enabled("나", false).unwrap();
+  b.lib.set_enabled(&["나"], false).unwrap();
   b.lib.describe("나", "내가 쓴 설명").unwrap();
   let src = b.dir.path().join("v2");
   put(&src, "hd/new", "2");
@@ -222,15 +222,45 @@ fn order_state_and_edits_survive_reopening() {
   for n in ["가", "나", "다"] {
     b.add(n, "hd/a");
   }
-  b.lib.move_to("다", 0).unwrap();
-  b.lib.set_enabled("나", false).unwrap();
+  b.lib.move_to(&["다"], 0).unwrap();
+  b.lib.set_enabled(&["나"], false).unwrap();
   b.lib.rename("나", "라").unwrap();
   assert!(b.lib.rename("라", "가").is_err());
   assert!(b.lib.rename("라", "../밖").is_err());
-  b.lib.delete("다").unwrap();
+  b.lib.delete(&["다"]).unwrap();
   let again = open(&b.dir.path().join("lib"), &b.trashed);
   let got: Vec<_> = again.list().unwrap().into_iter().map(|s| (s.name, s.enabled)).collect();
   assert_eq!(got, [("가".to_string(), true), ("라".to_string(), false)]);
+}
+
+#[test]
+fn several_skins_change_together() {
+  let mut b = setup();
+  for n in ["가", "나", "다", "라", "마"] {
+    b.add(n, "hd/a");
+  }
+  // 고른 순서가 아니라 목록 순서로 모인다
+  b.lib.move_to(&["마", "나"], 0).unwrap();
+  assert_eq!(b.names(), ["나", "마", "가", "다", "라"]);
+  b.lib.move_to(&["나", "가"], 1).unwrap();
+  assert_eq!(b.names(), ["마", "나", "가", "다", "라"]);
+  b.lib.move_to(&["마", "다"], 99).unwrap();
+  assert_eq!(b.names(), ["나", "가", "라", "마", "다"]);
+
+  b.lib.set_enabled(&["나", "라"], false).unwrap();
+  let on: Vec<_> = b.lib.list().unwrap().into_iter().filter(|s| s.enabled).map(|s| s.name).collect();
+  assert_eq!(on, ["가", "마", "다"]);
+
+  // 없는 스킨이 섞이면 아무것도 하지 않는다
+  assert!(b.lib.move_to(&["다", "없음"], 0).is_err());
+  assert!(b.lib.set_enabled(&["가", "없음"], false).is_err());
+  assert!(b.lib.delete(&["가", "없음"]).is_err());
+  assert_eq!(b.names(), ["나", "가", "라", "마", "다"]);
+  assert!(b.lib.list().unwrap()[1].enabled);
+
+  b.lib.delete(&["다", "나"]).unwrap();
+  assert_eq!(b.names(), ["가", "라", "마"]);
+  assert_eq!(b.left_in("skins"), 3);
 }
 
 #[test]
@@ -255,9 +285,9 @@ fn counts_overlaps_only_between_enabled_skins() {
   let mut b = setup();
   b.add("가", "hd/Same.json");
   b.add("나", "HD/same.json");
-  b.lib.set_enabled("나", false).unwrap();
+  b.lib.set_enabled(&["나"], false).unwrap();
   assert!(b.lib.list().unwrap()[0].overlaps.is_empty());
-  b.lib.set_enabled("나", true).unwrap();
+  b.lib.set_enabled(&["나"], true).unwrap();
   let l = b.lib.list().unwrap();
   assert_eq!((l[0].overlaps[0].name.as_str(), l[0].overlaps[0].files), ("나", 1));
 }

@@ -1,4 +1,5 @@
 import type { AssetConflict, Backend, Candidate, Cells, Contents, Custom, ImageConflict, ModStatus, Originals, Part, PartConflict, Picture, Review, Skin } from './backend.ts';
+import { moved } from './order.ts';
 import { runeName, soundOf } from './runes.ts';
 
 /** 브라우저에서 화면만 볼 때 쓰는 가짜 보관함. 개발 서버에서만 불러온다 */
@@ -296,10 +297,9 @@ export const demoBackend: Backend = {
       overlaps: skins.filter((o) => o !== s).map((o) => ({ name: o.name, files: on.includes(s) && on.includes(o) ? 2 : shared(s.name, o.name) })).filter((o) => o.files > 0),
     }));
   },
-  enable: async (name, enabled) => edit(name, { enabled }),
-  async move(name, to) {
-    const i = at(name);
-    skins = skins.toSpliced(i, 1).toSpliced(to, 0, skins[i]!);
+  enable: async (names, enabled) => names.forEach((n) => edit(n, { enabled })),
+  async move(names, to) {
+    skins = moved(skins, (s) => names.includes(s.name), to);
   },
   async rename(name, newName) {
     if (!newName.trim()) throw '이름을 입력해 주세요';
@@ -312,8 +312,8 @@ export const demoBackend: Backend = {
       type: 'image/svg+xml',
     }),
   setPicture: async (name) => edit(name, { hasImage: true }),
-  async remove(name) {
-    skins = skins.toSpliced(at(name), 1);
+  async remove(names) {
+    skins = skins.filter((s) => !names.includes(s.name));
   },
   openFolder: async () => {},
   contents: async (name) => contents(skins[at(name)]!),
